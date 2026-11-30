@@ -882,7 +882,7 @@ Additional items:
 - [x] 3 db + seed (on main, CI green)
 - [x] 4 api core (on main, CI green)
 - [x] 5a sync core (on main, CI green)
-- [ ] 5b sync adversarial suite (committed on dev, awaiting CI)
+- [x] 5b sync adversarial suite (on main, CI green on Linux and macOS)
 - [ ] 6 collaboration features
 - [ ] 7 worker + admin
 - [ ] 8 web
