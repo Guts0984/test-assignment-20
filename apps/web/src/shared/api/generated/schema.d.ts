@@ -1868,7 +1868,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                teamId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -1950,7 +1952,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                teamId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2140,7 +2144,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                teamId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2222,7 +2228,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                teamId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2326,7 +2334,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                teamId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2408,7 +2418,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2490,7 +2502,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2579,7 +2593,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2674,7 +2690,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2778,7 +2796,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2878,7 +2898,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -2960,7 +2982,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3051,7 +3075,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                userId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3144,7 +3171,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                userId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3233,7 +3263,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3324,7 +3356,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3413,7 +3447,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                token: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3486,7 +3522,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3568,7 +3606,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3681,7 +3721,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                sectionId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3779,7 +3822,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                sectionId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -3874,7 +3920,9 @@ export interface operations {
                 state?: "open" | "accepted" | "rejected";
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3956,7 +4004,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                sid: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4069,7 +4120,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4151,7 +4204,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4246,7 +4301,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                threadId: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4341,7 +4399,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                threadId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4439,7 +4500,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                threadId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4537,7 +4601,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4619,7 +4685,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -4726,7 +4794,9 @@ export interface operations {
                 from: unknown;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4808,7 +4878,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                versionId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4890,7 +4963,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                versionId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -4992,7 +5068,9 @@ export interface operations {
                 version?: unknown;
             };
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5074,7 +5152,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5172,7 +5252,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                fileId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5254,7 +5337,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                token: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5326,7 +5411,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -5412,7 +5499,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+                exportId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5494,7 +5584,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                token: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5863,7 +5955,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -5932,7 +6026,10 @@ export interface operations {
     };
     AdminController_leases: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: unknown;
+                limit?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6014,7 +6111,11 @@ export interface operations {
     };
     AdminController_leaseEvents: {
         parameters: {
-            query?: never;
+            query?: {
+                docId?: unknown;
+                offset?: unknown;
+                limit?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6178,7 +6279,11 @@ export interface operations {
     };
     AdminController_rejected: {
         parameters: {
-            query?: never;
+            query?: {
+                docId?: unknown;
+                offset?: unknown;
+                limit?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6344,7 +6449,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -6433,7 +6540,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {

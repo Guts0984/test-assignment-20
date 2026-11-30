@@ -86,7 +86,7 @@ export const buildSeedPlan = (size: SeedSize, passwordHash: string): SeedPlan =>
         commenters,
         banned: editors.length > 0 && rng.chance(0.1),
         protect: rng.chance(0.25),
-        suggest: editors.length > 0 && rng.chance(0.35),
+        suggest: editors.length > 0 && rng.chance(0.8),
         comment: rng.chance(0.4),
         mention: withAccess.length > 0 && rng.chance(0.2) ? { userId: rng.pick(withAccess), name: 'Colleague' } : undefined,
         edits: rng.int(cfg.minEdits, cfg.maxEdits),

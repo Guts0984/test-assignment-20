@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 /** Server-only variables are validated apart from NEXT_PUBLIC_* so the latter can never leak a secret. */
 export const webServerEnvSchema = z.object({
-  API_INTERNAL_URL: z.string().url().default('http://nginx/api'),
+  /** Where `next dev` forwards /api and /socket.io when no nginx is in front (compose and tests always have nginx). */
+  API_INTERNAL_URL: z.string().url().default('http://api1:3000'),
 });
 
 export const webPublicEnvSchema = z.object({

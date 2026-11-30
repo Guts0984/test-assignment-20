@@ -7,6 +7,7 @@ import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { resolveClientIp } from '../common/client-ip';
 import { AllExceptionsFilter } from '../common/error.filter';
 import { mapException } from '../common/error-mapping';
+import { withPathParameters } from '../common/openapi-path-params';
 import type { Core } from './core';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -14,15 +15,17 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const isUpload = (req: Request): boolean => req.method === 'POST' && /^\/api\/pages\/[^/]+\/files\/?$/.test(req.path);
 
 export const buildOpenApi = (app: INestApplication) =>
-  cleanupOpenApiDoc(
-    SwaggerModule.createDocument(
-      app,
-      new DocumentBuilder()
-        .setTitle('Collaborative documents API')
-        .setDescription('REST API. Real-time editing runs over Socket.IO (see the README for the protocol).')
-        .setVersion('1.0.0')
-        .addBearerAuth()
-        .build(),
+  withPathParameters(
+    cleanupOpenApiDoc(
+      SwaggerModule.createDocument(
+        app,
+        new DocumentBuilder()
+          .setTitle('Collaborative documents API')
+          .setDescription('REST API. Real-time editing runs over Socket.IO (see the README for the protocol).')
+          .setVersion('1.0.0')
+          .addBearerAuth()
+          .build(),
+      ),
     ),
   );
 

@@ -1,14 +1,9 @@
 import { z } from 'zod';
-import { parseWebPublicEnv, parseWebServerEnv, type WebPublicEnv, type WebServerEnv } from './env.schema';
+import { parseWebPublicEnv, type WebPublicEnv } from './env.schema';
 
+// Runs in the browser too, so a bad configuration is a thrown error, not a process exit.
 const fail = (label: string, error: z.ZodError): never => {
-  process.stderr.write(`Invalid web ${label} environment:\n${z.prettifyError(error)}\n`);
-  return process.exit(1);
-};
-
-const loadServer = (): WebServerEnv => {
-  const parsed = parseWebServerEnv(process.env);
-  return Object.freeze(parsed.success ? parsed.data : fail('server', parsed.error));
+  throw new Error(`Invalid web ${label} environment:\n${z.prettifyError(error)}`);
 };
 
 // Next inlines NEXT_PUBLIC_* only for literal `process.env.NEXT_PUBLIC_X` accesses.
@@ -23,4 +18,3 @@ const loadPublic = (): WebPublicEnv => {
 };
 
 export const publicEnv: WebPublicEnv = loadPublic();
-export const serverEnv: WebServerEnv = loadServer();

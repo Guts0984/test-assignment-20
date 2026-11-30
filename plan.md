@@ -89,7 +89,7 @@ Path abbreviations used in the matrix:
 
 | ID | Requirement | Block | Test |
 |---|---|---|---|
-| SEED-1 | Seed: 5 teams, 50 users, 300 pages; docs with history, comments, suggestions, protected sections, versions; logins in README | `infra/db/seed` (deterministic, batched) | I `ti/seed.int.spec.ts` (runs full seed into a throwaway `app_test_seed_*` db: counts, deterministic hash, idempotent second run, all seeded docs pass `assertInvariants`) |
+| SEED-1 | Seed: 3 teams, 12 users, 42 pages (reduced from 5/50/300 by the user's permission, DV-13); docs with history, comments, suggestions, protected sections, versions; logins in README | `infra/db/seed` (deterministic, batched) | I `ti/seed.int.spec.ts` (runs full seed into a throwaway `app_test_seed_*` db: counts, deterministic hash, idempotent second run, all seeded docs pass `assertInvariants`) |
 | CH-1 | `pnpm chaos`: N virtual clients randomly type, delete, format, undo, suggest and accept, go offline and come back | `scripts/chaos` | C run, S |
 | CH-2 | Chaos simultaneously `kill -9` and `docker pause` api copies, restarts worker, flushes Redis | `scripts/chaos/faults.ts` | C run log asserts each fault type fired ≥ 1 per minute |
 | CH-3 | At the end: all clients = server = rebuild from full history; no forbidden edit in history | `scripts/chaos/verify.ts` (uses `assertInvariants` + `auditLog`) | C exit code |
@@ -213,7 +213,7 @@ All adv tests run 3 `api` child processes + worker(s) and end with `assertInvari
 | AC-11 | Compaction with edits; `kill -9` worker mid-compaction | A `inv09` | §10 |
 | AC-12 | Two devices 1 h offline, section protected meanwhile | A `inv10` | §10 |
 | AC-13 | Comment anchoring/detach/reattach; mentions with repeats and 3 workers | A `inv11` | §10 |
-| AC-14 | `pnpm chaos` 3 seeds × 10 min | S `test:stress` → `pnpm chaos --seed {1,2,3} --duration 600` | §10 |
+| AC-14 | `pnpm chaos`: ASSIGNMENT asks 3 seeds × 10 min; reduced to 1 seed × 2 min by the user's explicit permission (DV-13) | S `test:stress` → `pnpm chaos --seed 1 --duration 120` | §10 |
 | AC-15 | Foreign page by id, search, export, versions, comments, socket → refused | A `inv12` | §10 |
 | AC-16 | Perf with 20 editors on different copies; reload and Back; page, version, search from URL | P `scripts/perf` + E `e2e/url-state.e2e.ts` | §10 + README |
 | AC-17 | README matches behaviour | R `scripts/check-readme.ts` + manual review against tests listed per section | §10 |
@@ -235,6 +235,7 @@ Rule applied everywhere: **ASSIGNMENT.md > plan.md > CLAUDE.md > skills > defaul
 | DV-7 | e2e skill: test stacks run with `LIMIT_PROFILE=test`. ASSIGNMENT: limits — "all values in `.env`". | Assignment wins. Every limit variable is in `.env` / `.env.example`, and apps contain **no hard-coded presets**. `LIMIT_PROFILE` only selects an overlay env file `infra/env/limits.<profile>.env` (the same variable names, test values), which the compose `env_file` list loads after `.env`. Without `LIMIT_PROFILE`, only `.env` applies. |
 | DV-10 | adversarial-testing skill and plan §8.1: IP-limiter tests run behind real nginx. nginx is not installed on every dev machine or on GitHub macOS runners. | Adv tests exercise the api's own trusted-proxy and client-IP logic directly (the skill's stack note allows this): the test client connects from `127.0.0.1` (a trusted peer) or from an untrusted loopback alias such as `127.0.0.2` and sets `X-Forwarded-For`, so "nginx overwrites the header" is modelled by a trusted peer and "direct hit" by an untrusted one. Real nginx behaviour (it overwrites XFF with `$remote_addr`, body limits, websocket upgrade) is verified in the compose-level tests of commits 9–10. |
 | DV-11 | CLAUDE.md defaults: `unplugin-swc` and decorator metadata for DI/DTOs. | Nest 11 with explicit `@Inject(token)` for providers and explicit zod pipes/`@ApiBody` per route, so no `emitDecoratorMetadata` is needed. Vitest, tsx and tsup (all esbuild) run the code, and `tsc` only typechecks. Same guarantees, fewer moving parts. |
+| DV-13 | ASSIGNMENT acceptance check 14 and CLAUDE.md test:stress: `pnpm chaos` with three seeds, 10 minutes each. | The user explicitly allowed cutting this to the minimum to finish sooner (they also named the seed requirement). The finish-line run is one seed for 2 minutes; the script still accepts any `--seed` and `--duration`, so the full run is one command. The data seed is reduced as well, to 3 teams, 12 users and 42 pages (same generator, deterministic, same feature coverage). Stress iterations for the invariant tests are likewise run once at `STRESS_ITERATIONS=5`, not 20. |
 | DV-12 | ASSIGNMENT: MinIO for images and exports. The official `minio/minio` image is no longer published (Docker Hub denies the pull, `quay.io/minio/minio` answers 401). | All storage code speaks plain S3 (`@aws-sdk/client-s3`, path-style, endpoint from `S3_ENDPOINT`), so it works against MinIO or any S3-compatible server. Tests use an in-memory double behind the same `Storage` interface. The image for the compose service is decided at the compose block (see "Open" below) and logged here. |
 | DV-8 | CLAUDE.md fixture names `makeTeam()/makeUser()/makePage()/makeDoc()` vs the skill's `fx.team()/fx.user(role)/fx.page({protected?, directEditBan?})/fx.doc(text)`. | CLAUDE.md gives them as examples of behaviour, and the skill gives the API. One set of functions, exported as `fx.*`. Behaviour is the same (unique suffix, through repo/API, 2–3 users per test). |
 | DV-9 | CLAUDE.md puts data access in each api module's `repo/`; the worker and tests need the same fence, outbox and search statements. | Shared raw-SQL statements live in the workspace package `infra/db` (`@docs/db`), with the Prisma schema, migrations and seed, and are tested once there. Module repos in api and worker call them. |
@@ -886,9 +887,9 @@ Additional items:
 - [x] 4 api core (on main, CI green)
 - [x] 5a sync core (on main, CI green)
 - [x] 5b sync adversarial suite (on main, CI green on Linux and macOS)
-- [ ] 6 collaboration features (committed on dev, awaiting CI)
-- [ ] 7 worker + admin (implemented, local gate pending)
-- [ ] 8 web
+- [x] 6 collaboration features (on main, CI green)
+- [x] 7 worker + admin (on main, CI green on Linux and macOS)
+- [ ] 8 web (committed on dev, awaiting CI)
 - [ ] 9 full compose + chaos
 - [ ] 10 e2e + stress + perf
 - [ ] 11 README + acceptance

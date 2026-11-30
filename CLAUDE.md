@@ -185,7 +185,7 @@ The repo contains:
 - **Trash** keeps pages for 30 days, on the injected clock. A purge job deletes them.
 - Any state change Prisma cannot make safe uses raw SQL with explicit locks or constraints. Every state change is idempotent.
 - **Seed.**
-  - The seed is deterministic, with a fixed random seed: 5 teams, 50 users, 300 pages, history, comments, suggestions, protected sections and versions.
+  - The seed is deterministic, with a fixed random seed: 3 teams, 12 users, 42 pages (reduced from 5/50/300 by the user's explicit permission, plan.md DV-13), history, comments, suggestions, protected sections and versions.
   - It runs only when the db is empty and is fast (`COPY` or batched inserts).
   - **Tests never use the seed** (see Testing).
 
@@ -237,7 +237,7 @@ Tests exist to find bugs, and a test that cannot fail is worthless. Follow `.cla
 | `pnpm test:int` | one Nest app + real Postgres + Redis + BullMQ | every commit | < 3 min |
 | `pnpm test:adv` | 3 `api` child processes + worker(s) on ephemeral ports; real malicious clients; invariants 1–12 | every commit | < 5 min |
 | `pnpm test:e2e` | Playwright against the compose stack (`-p docs-e2e`) | every commit once web exists | < 8 min |
-| `pnpm test:stress` | same invariant tests with `STRESS_ITERATIONS=20`, `pnpm chaos` × 3 seeds × 10 min, compose-level `docker pause`/`kill -9` | finish line, manual | — |
+| `pnpm test:stress` | same invariant tests with `STRESS_ITERATIONS=20`, `pnpm chaos` × 1 seed × 2 min (reduced by the user's explicit permission, see plan.md DV-13), compose-level `docker pause`/`kill -9` | finish line, manual | — |
 
 Iteration counts come from `STRESS_ITERATIONS`. The default is 3 for every-commit runs and 20 for stress. The same test code runs in both.
 

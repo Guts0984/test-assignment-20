@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiNoContentResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiNoContentResponse, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { idSchema, paginationSchema } from '@docs/shared/schemas/common';
 import { adminListQuery, moveDocSchema } from '@docs/shared/schemas/delivery';
 import { ApiErrors } from '../../common/api-errors';
@@ -22,6 +22,8 @@ export class AdminController {
   constructor(@Inject(TOKENS.ADMIN) private readonly admin: AdminService) {}
 
   @Get('leases')
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'offset', required: false })
   @ApiOkResponse({ type: LeaseRowDto, isArray: true })
   @ApiErrors(401, 403)
   async leases(@Query(zod(paginationSchema)) q: Paging) {
@@ -29,6 +31,9 @@ export class AdminController {
   }
 
   @Get('lease-events')
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'offset', required: false })
+  @ApiQuery({ name: 'docId', required: false })
   @ApiOkResponse({ type: LeaseEventDto, isArray: true })
   @ApiErrors(401, 403)
   async leaseEvents(@Query(zod(adminListQuery)) q: Filtered) {
@@ -43,6 +48,9 @@ export class AdminController {
   }
 
   @Get('rejected-updates')
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'offset', required: false })
+  @ApiQuery({ name: 'docId', required: false })
   @ApiOkResponse({ type: RejectedRowDto, isArray: true })
   @ApiErrors(401, 403)
   async rejected(@Query(zod(adminListQuery)) q: Filtered) {

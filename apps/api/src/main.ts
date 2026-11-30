@@ -15,6 +15,7 @@ const bootstrap = async (): Promise<void> => {
   configureApp(app, core);
   useRealtime(app, core);
   app.enableShutdownHooks();
+  void core.storage.ensureBucket().catch(() => undefined); // object storage may come up later; uploads check again
   await core.redis.connect().catch(() => undefined); // Redis may come up later: the limiter fails open meanwhile
   await app.listen(env.PORT, '0.0.0.0');
   const port = (app.getHttpServer().address() as { port: number }).port;

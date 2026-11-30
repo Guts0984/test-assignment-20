@@ -43,6 +43,7 @@ export const createFilesService = (d: FilesDeps) => {
     if (!mime || mime !== declared) return fail('UNSUPPORTED_MEDIA_TYPE', 'Only PNG, JPEG, GIF and WebP images are accepted');
     const id = randomUUID();
     const key = `files/${pageId}/${id}`;
+    await d.storage.ensureBucket();
     await d.storage.put(key, bytes, mime);
     await q.query('INSERT INTO files (id, page_id, object_key, mime, size, uploaded_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)', [id, pageId, key, mime, bytes.length, user.id, d.clock.now()]);
     return ok({ id, mime, size: bytes.length });

@@ -14,21 +14,21 @@ describe('seed plan', () => {
     expect(digest(buildSeedPlan('small', 'hash'))).toBe(digest(buildSeedPlan('small', 'hash')));
   });
 
-  it('matches the assignment sizes: 5 teams, 50 users, 300 pages', () => {
+  it('has the agreed (reduced) sizes: 3 teams, 12 users, 42 pages', () => {
     const plan = buildSeedPlan('full', 'hash');
-    expect([plan.teams.length, plan.users.length, plan.pages.length]).toEqual([5, 50, 300]);
-    expect(SEED_SIZES.full).toMatchObject({ teams: 5, users: 50, pages: 300 });
+    expect([plan.teams.length, plan.users.length, plan.pages.length]).toEqual([3, 12, 42]);
+    expect(SEED_SIZES.full).toMatchObject({ teams: 3, users: 12, pages: 42 });
   });
 
   it('covers every feature the assignment lists', () => {
     const plan = buildSeedPlan('full', 'hash');
     const states = new Set(plan.suggestions.map((s) => s.state));
-    expect(plan.doc_updates.length).toBeGreaterThan(300 * 4);
-    expect(plan.comment_threads.length).toBeGreaterThan(20);
-    expect(plan.comments.length).toBeGreaterThan(20);
-    expect(plan.protected_sections.length).toBeGreaterThan(20);
-    expect(plan.versions.length).toBeGreaterThan(300);
-    expect(plan.snapshots.length).toBeGreaterThan(50);
+    expect(plan.doc_updates.length).toBeGreaterThan(42 * 4);
+    expect(plan.comment_threads.length).toBeGreaterThan(3);
+    expect(plan.comments.length).toBeGreaterThan(3);
+    expect(plan.protected_sections.length).toBeGreaterThan(3);
+    expect(plan.versions.length).toBeGreaterThan(42);
+    expect(plan.snapshots.length).toBeGreaterThan(4);
     expect([...states].sort()).toEqual(['accepted', 'open', 'rejected']);
     expect(new Set(plan.comment_threads.map((t) => t.state)).size).toBe(3);
     expect(plan.users.filter((u) => u.is_service_admin)).toHaveLength(1);
@@ -39,7 +39,7 @@ describe('seed plan', () => {
     const teamsPerUser = new Map<unknown, number>();
     for (const m of plan.team_members) teamsPerUser.set(m.user_id, (teamsPerUser.get(m.user_id) ?? 0) + 1);
     expect([...teamsPerUser.values()].some((n) => n > 1)).toBe(true);
-    expect(new Set(plan.users.map((u) => u.email)).size).toBe(50);
+    expect(new Set(plan.users.map((u) => u.email)).size).toBe(12);
   });
 });
 
