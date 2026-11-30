@@ -282,6 +282,7 @@ Rule applied everywhere: **ASSIGNMENT.md > plan.md > CLAUDE.md > skills > defaul
 | A-39 | DB-level fence (defence in depth) | Besides the `FOR UPDATE` lease check in the write transaction, a `BEFORE INSERT` trigger on `doc_updates` raises `LEASE_FENCE` if `NEW.lease_epoch <> doc_leases.epoch`. `lease_events` records each epoch's start seq, so `assertInvariants` can prove no row carries an epoch lower than the one current at its insert. |
 | A-40 | Web test hooks | `window.__testHooks` (only with `NEXT_PUBLIC_TEST_HOOKS=1`, tree-shaken from the production build; a CI check greps the production bundle): `docJSON()`, `outboxSize()`, `syncState()`, `leaseEpochSeen()`, `setSelection(from, to)`, `authorAt(pos)`, `rejected()`. Save indicator: `data-testid="save-state"` with `data-state` ∈ `saved \| unsaved \| offline`, plus a separate rejected-changes badge. |
 | A-42 | Scaffold scope | Commit 1 ships the Postgres and Redis parts of the isolated pool (guard, template DB, per-worker clones, stale cleanup, Redis prefix cleanup, leftover check). The MinIO bucket and Mailpit helpers land with the first block that needs them (api core for files, worker for mail), so no unused dependency or untested helper is committed. `pnpm build` has no real targets until api/worker/web have builds (commit 4+); the CI `build` job is wired and runs `pnpm -r --if-present build`. The web env module lives at `apps/web/src/shared/config/env.ts` (FSD `shared`), not `src/config/`. Local Node 24 / pnpm 12 (A-38). The template DB is dropped at teardown, so no `app_test_*` database survives a run. |
+| A-43 | Block 2 scope and doc model | REST request/response zod schemas are written with the endpoints that use them (api core, commit 4); commit 2 ships the error contract, the socket protocol schemas and the shared rules. Documents are Yjs `XmlFragment` `default` in y-prosemirror layout. Top-level blocks carry `bid`; protected blocks carry `sid`; suggested blocks carry `sg`/`sga`; marks are `suggestionInsert`/`suggestionDelete` `{sid, author}`. Images carry a `fileId`, never a URL. Comment anchors cover one text node (a selection across blocks is clamped to its first text node by the UI). Unknown root types, node types, attributes and marks are rejected as `FOREIGN_ROOT` / `INVALID_DOCUMENT_SHAPE`. |
 | A-41 | e2e stack helpers | `stack.pause/unpause/kill/start(copy)` through `execFile('docker', …)`, each awaiting `docker inspect` state. Specs that pause or kill share one stack in `mode: 'serial'` files, with an `afterEach` that restores every copy to running. |
 
 ---
@@ -870,8 +871,8 @@ Additional items:
 
 ## 10. Progress checklist
 
-- [ ] 1 scaffold (committed on dev, awaiting CI)
-- [ ] 2 shared
+- [x] 1 scaffold (on main, CI green run 46427656098)
+- [ ] 2 shared (committed on dev, awaiting CI)
 - [ ] 3 db + seed
 - [ ] 4 api core
 - [ ] 5 sync server
