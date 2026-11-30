@@ -5,6 +5,8 @@ import { AppModule } from './app.module';
 import { closeCore, createCore } from './bootstrap/core';
 import { configureApp } from './bootstrap/configure-app';
 import { useRealtime } from './bootstrap/realtime';
+import { TOKENS } from './common/tokens';
+import type { SyncRuntime } from './modules/sync/sync.runtime';
 import { env } from './config/env';
 
 const bootstrap = async (): Promise<void> => {
@@ -15,7 +17,10 @@ const bootstrap = async (): Promise<void> => {
   app.enableShutdownHooks();
   await core.redis.connect().catch(() => undefined); // Redis may come up later: the limiter fails open meanwhile
   await app.listen(env.PORT, '0.0.0.0');
-  new Logger('Bootstrap').log(`${env.INSTANCE_ID} listening on ${env.PORT}`);
+  const port = (app.getHttpServer().address() as { port: number }).port;
+  const internal = app.get<SyncRuntime>(TOKENS.SYNC_RUNTIME).address();
+  new Logger('Bootstrap').log(`${env.INSTANCE_ID} listening on ${port}`);
+  process.stdout.write(`API_READY http=${port} internal=${internal}\n`); // read by the test stack and the compose smoke test
   const stop = async (): Promise<void> => {
     await app.close();
     await closeCore(core);

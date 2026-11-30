@@ -55,7 +55,7 @@ const leaseLost = (): Error => Object.assign(new Error(LEASE_LOST_TAG), { leaseL
 const isLeaseLost = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { leaseLost?: unknown }).leaseLost === true;
 
 /** Failures of the bytes themselves: nothing about them is trustworthy, so no placeholder is stored for them. */
-const NO_FILLER: ReadonlySet<ErrorCode> = new Set(['UPDATE_TOO_LARGE', 'INVALID_UPDATE', 'CLIENT_ID_FORBIDDEN', 'FOREIGN_ROOT']);
+const NO_FILLER: ReadonlySet<ErrorCode> = new Set(['UPDATE_TOO_LARGE', 'INVALID_UPDATE', 'CLIENT_ID_FORBIDDEN']);
 
 type Step = { readonly result: SubmitResult; readonly committed?: Committed; readonly applied?: Uint8Array };
 

@@ -14,15 +14,18 @@ export type PageAccessState = {
  * revocation does or sees the new ACL version and role.
  */
 export const loadAccessForWrite = async (q: Queryable, pageId: string, userId: string): Promise<PageAccessState | undefined> => {
-  const r = await q.query<{ owner_id: string; acl_version: number; direct_edit_banned: boolean; trashed_at: Date | null; role: string | null }>(
-    `SELECT p.owner_id, p.acl_version, p.direct_edit_banned, p.trashed_at, pa.role
-       FROM pages p LEFT JOIN page_access pa ON pa.page_id = p.id AND pa.user_id = $2
-      WHERE p.id = $1 FOR SHARE OF p`,
-    [pageId, userId],
+  // Two statements on purpose. In READ COMMITTED, one statement that locks the page row AND joins page_access
+  // reads page_access from the snapshot taken when the statement began: if a revocation commits while this
+  // waits for the lock, it would see the NEW acl_version together with the OLD role. Taking the lock first and
+  // reading the role in a fresh statement guarantees the role is at least as new as the lock.
+  const page = await q.query<{ owner_id: string; acl_version: number; direct_edit_banned: boolean; trashed_at: Date | null }>(
+    'SELECT owner_id, acl_version, direct_edit_banned, trashed_at FROM pages WHERE id = $1 FOR SHARE',
+    [pageId],
   );
-  const row = r.rows[0];
+  const row = page.rows[0];
   if (!row) return undefined;
-  const role = row.owner_id === userId ? 'owner' : (row.role as PageAccessState['role']) ?? undefined;
+  const shared = await q.query<{ role: string }>('SELECT role FROM page_access WHERE page_id = $1 AND user_id = $2', [pageId, userId]);
+  const role = row.owner_id === userId ? 'owner' : ((shared.rows[0]?.role as PageAccessState['role']) ?? undefined);
   return { ownerId: row.owner_id, aclVersion: row.acl_version, directEditBanned: row.direct_edit_banned, trashed: row.trashed_at !== null, role };
 };
 

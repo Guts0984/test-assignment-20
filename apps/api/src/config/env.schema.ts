@@ -33,6 +33,8 @@ export const apiEnvSchema = z.object({
   HOST_IDLE_RELEASE_MS: posInt.default(30_000),
   COMPACTION_EVERY_N_UPDATES: posInt.default(200),
   DATABASE_URL: z.string().url(),
+  /** Connections this copy may hold open (Postgres allows 100 by default across all copies). */
+  PG_POOL_MAX: posInt.default(10),
   REDIS_URL: z.string().url().default('redis://redis:6379'),
   REDIS_KEY_PREFIX: z.string().default('app:'),
   REDIS_OP_TIMEOUT_MS: posInt.default(100),

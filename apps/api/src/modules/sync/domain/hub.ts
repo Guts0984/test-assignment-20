@@ -2,6 +2,8 @@ import type { Server } from 'socket.io';
 import { EVENTS } from '@docs/shared/protocol/events';
 import type { Committed } from './write-engine';
 
+const PRESENCE_WAIT_MS = 400;
+
 export const roomOf = (docId: string): string => `doc:${docId}`;
 
 /** The running Socket.IO server, set by the gateway once it exists. Domain code talks to this, never to Socket.IO directly. */
@@ -53,7 +55,16 @@ export const createHub = (): Hub => {
       server?.local.disconnectSockets(true);
     },
     hasSubscribers: (docId) => (server?.sockets.adapter.rooms.get(roomOf(docId))?.size ?? 0) > 0,
-    members: async (docId) =>
-      (await need().in(roomOf(docId)).fetchSockets()).map((s) => ({ id: s.id, data: s.data as { userId: string; name: string; cursor: { anchor: string; head: string } | null } })),
+    members: async (docId) => {
+      const shape = (xs: readonly { id: string; data: unknown }[]) => xs.map((s) => ({ id: s.id, data: s.data as { userId: string; name: string; cursor: { anchor: string; head: string } | null } }));
+      // Asking every copy can only be as fast as the slowest one. Presence is a nicety: if the cluster does not
+      // answer quickly (a copy is frozen or gone), list this copy's own connections instead of failing the join.
+      const cluster = need().in(roomOf(docId)).fetchSockets();
+      const quick = new Promise<'slow'>((resolve) => setTimeout(() => resolve('slow'), PRESENCE_WAIT_MS));
+      const winner = await Promise.race([cluster.then(shape, () => 'failed' as const), quick]);
+      if (winner !== 'slow' && winner !== 'failed') return winner;
+      cluster.catch(() => undefined);
+      return shape(await need().local.in(roomOf(docId)).fetchSockets());
+    },
   };
 };

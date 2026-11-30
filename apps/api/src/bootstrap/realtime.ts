@@ -6,7 +6,7 @@ import type { Core } from './core';
 export const useRealtime = (app: INestApplication, core: Core): RedisIoAdapter => {
   const { env } = core;
   const allowed = new Set(env.CORS_ORIGINS);
-  const adapter = new RedisIoAdapter(app, env.REDIS_URL, {
+  const adapter = new RedisIoAdapter(app, env.REDIS_URL, env.REDIS_KEY_PREFIX, {
     // Refuse browsers on foreign origins at the handshake; tools without an Origin header still need a valid token.
     allowRequest: (req, cb) => {
       const origin = req.headers.origin;

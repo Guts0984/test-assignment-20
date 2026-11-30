@@ -89,6 +89,28 @@ describe('ACL and revocation locking', () => {
     expect((await loadAccessForWrite(db.q, w.pageId, bob))?.role).toBeUndefined();
   });
 
+  it('a write that waits for a revocation to commit sees the new role, not the one from before it started (no stale snapshot)', async () => {
+    const w = await mkWorld(db.q);
+    const bob = await mkUser(db.q, 'bob');
+    await setAccess(db.q, { pageId: w.pageId, userId: bob, role: 'editor', grantedBy: w.userId, now: T0 });
+
+    const revoker = await db.pool.connect();
+    await revoker.query('BEGIN');
+    await setAccess(fromPg(revoker), { pageId: w.pageId, userId: bob, role: null, grantedBy: w.userId, now: T0 }); // holds the page lock, not yet committed
+
+    let answer: Awaited<ReturnType<typeof loadAccessForWrite>> | undefined;
+    const writer = withTransaction(db.pool, async (q) => {
+      answer = await loadAccessForWrite(q, w.pageId, bob); // starts while the revocation is pending, so it blocks on the lock
+    });
+    await waitFor(async () => (await db.q.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rowCount > 0, { what: 'the write to block on the revocation' });
+    await revoker.query('COMMIT');
+    revoker.release();
+    await writer;
+
+    expect(answer?.role).toBeUndefined(); // revoked
+    expect(answer?.aclVersion).toBe(2);
+  });
+
   it('refuses unknown roles at the schema level', async () => {
     const w = await mkWorld(db.q);
     const bob = await mkUser(db.q, 'bob');

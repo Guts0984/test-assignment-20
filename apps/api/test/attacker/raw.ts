@@ -45,14 +45,13 @@ export type OpenDoc = {
 export const openDoc = async (baseUrl: string, token: string, docId: string, opts: { tabId?: string } = {}): Promise<OpenDoc> => {
   const socket = await connect(baseUrl, token);
   const tabId = opts.tabId ?? randomUUID();
-  const joined = await call<{ ok: boolean; code?: string; yjsClientId: number; role: string; headSeq: number; epoch: number; state?: Uint8Array; updates: { seq: number; update: Uint8Array; authorId: string }[] }>(socket, 'doc:join', { docId, tabId, lastSeq: 0 });
+  const joined = await call<{ ok: boolean; code?: string; yjsClientId: number; role: string; headSeq: number; epoch: number; state?: Uint8Array }>(socket, 'doc:join', { docId, tabId, lastSeq: 0 });
   if (!joined.ok) {
     socket.close();
     throw new Error(`join refused: ${joined.code}`);
   }
   const doc = newDoc();
   if (joined.state) Y.applyUpdate(doc, new Uint8Array(joined.state));
-  for (const u of joined.updates) Y.applyUpdate(doc, new Uint8Array(u.update));
   doc.clientID = joined.yjsClientId;
   const received: OpenDoc['received'] = [];
   socket.on('doc:updated', (m: { seq: number; kind: 'client' | 'server'; update: Uint8Array; authorId: string }) => {

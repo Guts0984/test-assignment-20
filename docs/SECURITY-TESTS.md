@@ -49,7 +49,14 @@ switched off to prove its test fails, and then restored.
 | Direct edit under the ban, suggestion under the ban | rejected / accepted, suggestion row created | as expected | same | pass |
 | Forged name or user id in a presence message | server-stamped identity wins | as expected | same | pass |
 | Presence flood, oversized cursor | throttled / `VALIDATION_FAILED` | as expected | same | pass |
-| Update smuggling (protected section, commenter, ban, forged client id, foreign root, bad shape, corrupt bytes) | whole update rejected | as expected | `packages/shared/src/validation/validate-update.spec.ts` | pass |
+| **Inv 1** 20 people typing/deleting in one paragraph through 3 real api processes with random connection drops | everyone and the server identical; every acked edit present; log contiguous; one lease epoch per owner | as expected (looped `STRESS_ITERATIONS` times) | `apps/api/test/adv/inv01-convergence.adv.spec.ts` | pass |
+| **Inv 2** owner frozen with `SIGSTOP` mid-typing, then resumed | another copy owns the document in < 5 s, edits continue, the woken copy cannot acknowledge anything, all converge | takeover well under budget | `apps/api/test/adv/inv02-frozen-owner.adv.spec.ts` | pass |
+| **Inv 3** `kill -9` of the owner + `FLUSHALL` (dedicated chaos Redis) right after an ack | the acked edit is in Postgres, the unacked one is resent, document back in < 5 s; works with no Redis at all | as expected | `apps/api/test/adv/inv03-kill-flush.adv.spec.ts` | pass |
+| **Inv 4** a batch replayed 10x through 3 copies in shuffled order, plus merged partial overlaps under new ids | history does not grow, document unchanged | as expected | `apps/api/test/adv/inv04-replay.adv.spec.ts` | pass |
+| **Inv 5** hand-built updates: protected section, commenter, mixed, unprotect, delete protected block, forged client id, junk bytes, foreign root, `javascript:` link; direct edit / suggestion forgery under the ban | rejected whole, nothing stored, nothing reaches observers on any copy | as expected | `apps/api/test/adv/inv05-smuggled-updates.adv.spec.ts` | pass |
+| **Inv 6** revocation while the person types on two devices | after the response nothing is delivered to them and no row of theirs is written under the revoking ACL version; the others agree | as expected, after fixing a real race (BUGS_FOUND #10) | `apps/api/test/adv/inv06-revocation.adv.spec.ts`, `infra/db/test/int/domain-sql.int.spec.ts` | pass |
+| Join / rejoin while a copy is frozen or slow | never fails because of it | presence bounded to 400 ms (BUGS_FOUND #12) | all adversarial files run back to back | pass |
+| Update smuggling (packages/shared validator: protected section, commenter, ban, forged client id, foreign root, bad shape, corrupt bytes) | whole update rejected | as expected | `packages/shared/src/validation/validate-update.spec.ts` | pass |
 | Stale lease holder writes after wake-up, racing a takeover | nothing lands; the database trigger refuses a wrong epoch | as expected | `infra/db/test/int/lease-and-log.int.spec.ts` | pass |
 
 ## Mutation checks
@@ -65,6 +72,7 @@ switched off to prove its test fails, and then restored.
 | ACL check inside the write transaction off | 1 | yes |
 | Client-id ownership check off | 1 | yes |
 | Duplicate lookup off (only the unique constraint left) | 1 | yes |
+| Revocation: read the role in the same statement as the page lock (stale snapshot) | 1 deterministic int test (and the revocation invariant under load) | yes |
 | Seed audit: ban flag inverted | seed consistency test failed with `DIRECT_EDIT_BANNED` | yes |
 
 More rows (lease epoch check, unique-constraint dedup, protected-section check, client-id check,

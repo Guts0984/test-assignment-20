@@ -9,7 +9,7 @@ export class RedisIoAdapter extends IoAdapter {
   private readonly pub: Redis;
   private readonly sub: Redis;
 
-  constructor(app: INestApplication, redisUrl: string, private readonly serverOptions: Partial<ServerOptions>) {
+  constructor(app: INestApplication, redisUrl: string, private readonly channelPrefix: string, private readonly serverOptions: Partial<ServerOptions>) {
     super(app);
     this.pub = new Redis(redisUrl, { maxRetriesPerRequest: null });
     this.sub = this.pub.duplicate();
@@ -18,7 +18,9 @@ export class RedisIoAdapter extends IoAdapter {
 
   override createIOServer(port: number, options?: ServerOptions) {
     const server = super.createIOServer(port, { ...options, ...this.serverOptions });
-    server.adapter(createAdapter(this.pub, this.sub));
+    // Channels carry the key prefix, so deployments (and test runs) sharing one Redis never hear each other, and
+    // a request to the cluster gives up quickly on a node that does not answer.
+    server.adapter(createAdapter(this.pub, this.sub, { key: `${this.channelPrefix}sio`, requestsTimeout: 1000 }));
     return server;
   }
 

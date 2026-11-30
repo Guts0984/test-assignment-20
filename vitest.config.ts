@@ -29,6 +29,8 @@ export default defineConfig({
       {
         test: {
           name: 'adv',
+          // every adversarial file starts its own multi-process stack: run them one at a time so timing tests stay honest
+          fileParallelism: false,
           include: ['**/test/adv/**/*.adv.spec.ts'],
           exclude: ['**/node_modules/**'],
           globalSetup,

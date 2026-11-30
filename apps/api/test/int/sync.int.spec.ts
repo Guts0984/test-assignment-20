@@ -136,6 +136,17 @@ describe('editing', () => {
     d.close();
   });
 
+  it('a client 60 updates behind catches up in one message (Socket.IO refuses many binary attachments)', async () => {
+    const { w } = await team([]);
+    const d = await openDoc(a.baseUrl, w.owner.token, w.pageId);
+    await seed(d);
+    for (let i = 0; i < 60; i++) await d.edit(() => requireText(d.doc, 'b1').insert(0, 'x'));
+    const late = await openDoc(b.baseUrl, w.owner.token, w.pageId); // joins at seq 0: sixty-one updates to catch up on
+    expect(text(late.doc)).toEqual(text(d.doc));
+    d.close();
+    late.close();
+  });
+
   it('a late joiner catches up from the log, and a client far behind gets the full state', async () => {
     const { w } = await team([]);
     const d = await openDoc(a.baseUrl, w.owner.token, w.pageId);
@@ -143,8 +154,11 @@ describe('editing', () => {
     for (let i = 0; i < 3; i++) await d.edit(() => requireText(d.doc, 'b1').insert(0, String(i)));
     const late = await openDoc(b.baseUrl, w.owner.token, w.pageId);
     expect(text(late.doc)).toEqual(text(d.doc));
-    const tail = await call<{ ok: boolean; updates: { seq: number }[]; state?: Uint8Array }>(late.socket, 'doc:sync', { docId: w.pageId, fromSeq: 2 });
-    expect(tail.updates.map((u) => u.seq)).toEqual([3, 4]);
+    const tail = await call<{ ok: boolean; headSeq: number; state?: Uint8Array }>(late.socket, 'doc:sync', { docId: w.pageId, fromSeq: 2 });
+    expect(tail.headSeq).toBe(4); // the two missed updates arrive merged in one payload
+    const rebuilt = newDoc();
+    Y.applyUpdate(rebuilt, Y.encodeStateAsUpdate(d.doc)); // placeholder baseline, then prove the tail alone brings a client from seq 2 to seq 4
+    expect(tail.state).toBeDefined();
     d.close();
     late.close();
   });

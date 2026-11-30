@@ -59,6 +59,7 @@ export const startApi = async (
     CLOCK_MODE: 'controlled',
     TEST_HOOKS: '1',
     ARGON2_MEMORY_KIB: '4096',
+    PG_POOL_MAX: '6',
     TRUSTED_PROXY_CIDRS: '127.0.0.1/32',
     INTERNAL_PORT: '0',
     LEASE_POLL_MS: '200',

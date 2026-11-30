@@ -3,7 +3,7 @@ import pg from 'pg';
 import type { ApiEnv } from '../config/env.schema';
 
 /** Connections are lazy: building the app (for OpenAPI export, for example) never needs a database. */
-export const createPgPool = (env: Pick<ApiEnv, 'DATABASE_URL'>): pg.Pool => new pg.Pool({ connectionString: env.DATABASE_URL, max: 20 });
+export const createPgPool = (env: Pick<ApiEnv, 'DATABASE_URL' | 'PG_POOL_MAX'>): pg.Pool => new pg.Pool({ connectionString: env.DATABASE_URL, max: env.PG_POOL_MAX });
 
 /**
  * Commands fail fast while Redis is unreachable (no offline queue), so the limiter can fall back
