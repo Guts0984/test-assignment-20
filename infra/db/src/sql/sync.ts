@@ -89,3 +89,14 @@ export const liveInstances = async (q: Queryable, now: Date, maxAgeMs: number): 
       [new Date(now.getTime() - maxAgeMs)],
     )
   ).rows.map((r) => ({ id: r.id, addr: r.addr, heartbeatAt: r.heartbeat_at }));
+
+export type MentionRegistration = { readonly docId: string; readonly mentionId: string; readonly recipientId: string; readonly seq: number; readonly now: Date };
+
+/** Notes that a mention exists; true only the first time, so one mention is one job however often the text is replayed. */
+export const registerMention = async (q: Queryable, p: MentionRegistration): Promise<boolean> =>
+  (
+    await q.query(
+      'INSERT INTO mentions_seen (doc_id, mention_id, recipient_id, first_seq, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
+      [p.docId, p.mentionId, p.recipientId, p.seq, p.now],
+    )
+  ).rowCount === 1;

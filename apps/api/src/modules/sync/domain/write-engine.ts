@@ -6,7 +6,9 @@ import { lockLease } from '@docs/db/sql/lease';
 import { appendUpdate, notifyCommitted } from '@docs/db/sql/log';
 import { enqueueOutbox } from '@docs/db/sql/outbox';
 import { insertSuggestion } from '@docs/db/sql/suggestions';
-import { clientIdsOf, loadProtections, recordRejected } from '@docs/db/sql/sync';
+import { clientIdsOf, loadProtections, recordRejected, registerMention } from '@docs/db/sql/sync';
+import { mentionsOfFragment } from '@docs/shared/mentions/from-model';
+import { cloneDoc, fragmentOf } from '@docs/shared/doc/build';
 import type { ErrorCode } from '@docs/shared/errors/codes';
 import { clockRanges, makeFiller } from '@docs/shared/validation/filler';
 import { validateUpdate } from '@docs/shared/validation/validate-update';
@@ -50,6 +52,7 @@ export type EngineDeps = {
   readonly retryAfterMs: number;
   readonly emit: (c: Committed) => void;
   readonly threadsChanged: (docId: string) => void;
+  readonly mentionDelayMs: number;
 };
 
 const LEASE_LOST_TAG = 'LEASE_LOST';
@@ -140,6 +143,17 @@ export const createWriteEngine = (d: EngineDeps) => {
     await enqueueOutbox(tx, { kind: 'version-check', dedupeKey: host.docId, payload: { docId: host.docId }, runAfter: new Date(now.getTime() + d.versionIdleMs), now });
     if (written.seq % d.compactionEvery === 0) {
       await enqueueOutbox(tx, { kind: 'compaction', dedupeKey: `${host.docId}:${written.seq}`, payload: { docId: host.docId, upToSeq: written.seq }, runAfter: now, now });
+    }
+    // A mention creates one delayed notification job, in the same transaction as the edit that typed it.
+    if (Buffer.from(input.update).includes('mention')) {
+      const after = cloneDoc(host.doc);
+      Y.applyUpdate(after, input.update);
+      for (const m of mentionsOfFragment(fragmentOf(after))) {
+        if (m.userId === input.userId) continue;
+        if (await registerMention(tx, { docId: host.docId, mentionId: m.mentionId, recipientId: m.userId, seq: written.seq, now })) {
+          await enqueueOutbox(tx, { kind: 'mention-notify', dedupeKey: `${host.docId}:${m.mentionId}:${m.userId}`, payload: { docId: host.docId, mentionId: m.mentionId, recipientId: m.userId, authorId: input.userId }, runAfter: new Date(now.getTime() + d.mentionDelayMs), now });
+        }
+      }
     }
     await notifyCommitted(tx, host.docId, written.seq);
     return {

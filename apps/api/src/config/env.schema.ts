@@ -32,6 +32,8 @@ export const apiEnvSchema = z.object({
   INSTANCE_HEARTBEAT_MS: posInt.default(1000),
   HOST_IDLE_RELEASE_MS: posInt.default(30_000),
   COMPACTION_EVERY_N_UPDATES: posInt.default(200),
+  /** A mention notifies only if it still exists this long after it was typed. */
+  MENTION_DELAY_MS: posInt.default(30_000),
   DATABASE_URL: z.string().url(),
   /** Connections this copy may hold open (Postgres allows 100 by default across all copies). */
   PG_POOL_MAX: posInt.default(10),
@@ -50,6 +52,15 @@ export const apiEnvSchema = z.object({
   TRASH_RETENTION_DAYS: posInt.default(30),
   INVITATION_TTL_DAYS: posInt.default(7),
   PUBLIC_APP_URL: z.string().url().default('http://localhost:8080'),
+  S3_ENDPOINT: z.string().url().default('http://minio:9000'),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().min(3).default('docs'),
+  S3_ACCESS_KEY: z.string().min(3),
+  S3_SECRET_KEY: z.string().min(8),
+  /** Signs the short-lived download links for files and exports. */
+  SIGNED_LINK_SECRET: z.string().min(32),
+  SIGNED_LINK_TTL_SEC: posInt.default(300),
+  UPLOAD_MAX_BYTES: posInt.default(5_242_880),
   CLOCK_MODE: z.enum(['system', 'controlled']).default('system'),
   TEST_HOOKS: flag('0'),
   ...limitShape,

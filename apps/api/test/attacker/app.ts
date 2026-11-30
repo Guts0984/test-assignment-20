@@ -7,6 +7,7 @@ import type { RevocationPort } from '../../src/modules/acl/domain/acl-service';
 import { configureApp } from '../../src/bootstrap/configure-app';
 import { useRealtime } from '../../src/bootstrap/realtime';
 import { closeCore, createCore, type Core } from '../../src/bootstrap/core';
+import type { Storage } from '../../src/infra/storage';
 import { parseApiEnv } from '../../src/config/env.schema';
 
 /** The "test" profile: limits so loose that acceptance scenarios never trip them. */
@@ -48,7 +49,7 @@ export const startApi = async (
   ctx: WorkerContext,
   overrides: Readonly<Record<string, string>> = {},
   revocation?: RevocationPort,
-  opts: { connectRedis?: boolean } = {},
+  opts: { connectRedis?: boolean; storage?: Storage } = {},
 ): Promise<RunningApi> => {
   const parsed = parseApiEnv({
     ...process.env,
@@ -58,6 +59,9 @@ export const startApi = async (
     PORT: '0',
     CLOCK_MODE: 'controlled',
     TEST_HOOKS: '1',
+    S3_ACCESS_KEY: 'test-access-key',
+    S3_SECRET_KEY: 'test-secret-key',
+    SIGNED_LINK_SECRET: 'test-signed-link-secret-0123456789abcdef',
     ARGON2_MEMORY_KIB: '4096',
     PG_POOL_MAX: '6',
     TRUSTED_PROXY_CIDRS: '127.0.0.1/32',
@@ -69,7 +73,7 @@ export const startApi = async (
     ...overrides,
   });
   if (!parsed.success) throw new Error(`Invalid test env: ${JSON.stringify(parsed.error.issues)}`);
-  const core = createCore(Object.freeze(parsed.data));
+  const core = createCore(Object.freeze(parsed.data), opts.storage);
   if (opts.connectRedis !== false) await core.redis.connect();
   const app = await NestFactory.create(AppModule.register(core, revocation), { bodyParser: false, logger: ['error'] });
   configureApp(app, core);

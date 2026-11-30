@@ -18,6 +18,8 @@ const PUBLIC_ROUTES = new Set([
   'POST /api/auth/password-reset',
   'POST /api/auth/password-reset/confirm',
   'GET /api/public/{token}',
+  'GET /api/files/signed/{token}',
+  'GET /api/exports/signed/{token}',
 ]);
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 

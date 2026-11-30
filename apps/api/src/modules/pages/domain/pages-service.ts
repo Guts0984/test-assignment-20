@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { fromPg, withTransaction, type Queryable } from '@docs/db/queryable';
+import { enqueueOutbox } from '@docs/db/sql/outbox';
 import { loadDocState } from '@docs/db/sql/doc-state';
 import { movePage } from '@docs/db/sql/pages';
 import { atLeast, type Role } from '@docs/shared/access/roles';
@@ -55,6 +56,10 @@ export const requirePage = async (
   return ok({ row, role });
 };
 
+/** The search index follows titles and text; the job is written in the same transaction as the change. */
+const indexSoon = (tx: Queryable, docId: string, now: Date) =>
+  enqueueOutbox(tx, { kind: 'search-index', dedupeKey: docId, payload: { docId }, runAfter: now, now });
+
 export const createPagesService = (d: PagesDeps) => {
   const q = fromPg(d.pool);
 
@@ -71,6 +76,7 @@ export const createPagesService = (d: PagesDeps) => {
       const id = randomUUID();
       await repo.insertPage(tx, { id, teamId, parentId, ownerId: user.id, title: input.title, position: await repo.nextPosition(tx, teamId, parentId), now });
       if (parentId) await repo.copyShares(tx, parentId, id, now);
+      await indexSoon(tx, id, now);
       const created = await repo.findPageWithRole(tx, id, user.id);
       return created ? ok(toPage(created)) : notFound();
     });
@@ -90,7 +96,10 @@ export const createPagesService = (d: PagesDeps) => {
     withTransaction(d.pool, async (tx): Promise<Outcome<Page>> => {
       const r = await requirePage(tx, pageId, user, patch.directEditBanned === undefined ? 'editor' : 'owner');
       if (!r.ok) return r;
-      if (patch.title !== undefined) await repo.updateTitle(tx, pageId, patch.title);
+      if (patch.title !== undefined) {
+        await repo.updateTitle(tx, pageId, patch.title);
+        await indexSoon(tx, pageId, d.clock.now());
+      }
       if (patch.directEditBanned !== undefined) await repo.setDirectEditBan(tx, pageId, patch.directEditBanned);
       const row = await repo.findPageWithRole(tx, pageId, user.id);
       return row ? ok(toPage(row)) : notFound();

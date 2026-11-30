@@ -14,6 +14,7 @@ import {
 import type { Json, NodeModel } from '../doc/model';
 import type { Rejection } from './types';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const bad = (message: string) => err<Rejection>({ code: 'INVALID_DOCUMENT_SHAPE', message });
 
 const attrOk = (kind: AttrKind, v: Json): boolean => {
@@ -60,7 +61,7 @@ export const checkShape = (n: NodeModel, depth = 0, topLevel = true): Result<nul
     if (!attrOk(kind, v)) return bad(`Attribute "${k}" has an invalid value`);
     if (k === SECTION_ATTR && !topLevel) return bad('Section ids are only allowed on top-level blocks');
   }
-  if (n.type === 'image' && typeof n.attrs.fileId !== 'string') return bad('Image needs a fileId');
+  if (n.type === 'image' && !(typeof n.attrs.fileId === 'string' && UUID.test(n.attrs.fileId))) return bad('Image needs the id of an uploaded file');
   for (const c of n.children) {
     const r = checkShape(c, depth + 1, false);
     if (!r.ok) return r;

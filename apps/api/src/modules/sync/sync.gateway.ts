@@ -55,6 +55,7 @@ export class SyncGateway implements OnGatewayInit, OnGatewayDisconnect {
     if (!user.ok) throw new Error(user.error.code);
     const data: SocketData = { userId: user.value.id, name: user.value.name, token, checkedAt: this.clock.now().getTime(), tabIds: new Map(), cursor: null, budget: { tokens: 60, at: Date.now() } };
     socket.data = data;
+    await socket.join(`user:${user.value.id}`); // in-app notifications are pushed here
   }
 
   /** Every call re-proves the session now and then, so a logout or password reset ends live sockets too. */

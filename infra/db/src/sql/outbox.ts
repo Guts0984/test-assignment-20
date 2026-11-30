@@ -75,3 +75,7 @@ export const listFailedOutbox = async (q: Queryable) => {
   );
   return r.rows;
 };
+
+/** Keeps a job that is not finished (waiting for a time rule) and runs it again at `runAfter`. */
+export const rescheduleOutbox = async (q: Queryable, p: { id: number; runAfter: Date }): Promise<boolean> =>
+  (await q.query("UPDATE outbox SET run_after = $2, claimed_until = NULL, attempts = 0 WHERE id = $1 AND state = 'pending'", [p.id, p.runAfter])).rowCount === 1;

@@ -20,6 +20,7 @@ export const EVENTS = {
   head: 'doc:head',
   left: 'doc:left',
   threads: 'doc:threads',
+  notification: 'notification:new',
   revoked: 'doc:revoked',
   leaseChanged: 'doc:lease',
 } as const;

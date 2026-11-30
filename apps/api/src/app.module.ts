@@ -5,6 +5,13 @@ import type { Core } from './bootstrap/core';
 import { AuthController, MeController } from './modules/auth/auth.controller';
 import { AuthGuard } from './modules/auth/auth.guard';
 import { authProviders } from './modules/auth/auth.providers';
+import { AdminController } from './modules/admin/admin.controller';
+import { ExportController } from './modules/export/export.controller';
+import { FilesController } from './modules/files/files.controller';
+import { NotificationsController } from './modules/notifications/notifications.controller';
+import { SearchController } from './modules/search/search.controller';
+import { createTestHooks } from './modules/testing/domain/test-hooks';
+import { TestHooksController } from './modules/testing/test-hooks.controller';
 import { AclController } from './modules/acl/acl.controller';
 import { domainProviders } from './modules/domain.providers';
 import type { RevocationPort } from './modules/acl/domain/acl-service';
@@ -24,8 +31,12 @@ export class AppModule {
     const runtime = createSyncRuntime(core);
     return {
       module: AppModule,
-      controllers: [AuthController, MeController, TeamsController, PagesController, AclController, PublicLinksController, ProtectionsController, SuggestionsController, CommentsController, VersionsController],
+      controllers: [AuthController, MeController, TeamsController, PagesController, AclController, PublicLinksController, ProtectionsController, SuggestionsController, CommentsController, VersionsController,
+        FilesController, ExportController, SearchController, NotificationsController, AdminController,
+        ...(core.offsetClock && core.env.TEST_HOOKS ? [TestHooksController] : []),
+      ],
       providers: [
+        ...(core.offsetClock && core.env.TEST_HOOKS ? [{ provide: TOKENS.TEST_HOOKS, useValue: createTestHooks({ pool: core.pool, clock: core.offsetClock }) }] : []),
         { provide: TOKENS.ENV, useValue: core.env },
         { provide: TOKENS.PG_POOL, useValue: core.pool },
         { provide: TOKENS.REDIS, useValue: core.redis },

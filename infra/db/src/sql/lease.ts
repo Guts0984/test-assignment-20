@@ -65,12 +65,13 @@ export const acquireLease = async (pool: Pool, p: AcquireInput): Promise<number 
         RETURNING epoch`,
       [p.docId, p.me, p.addr, p.now, expiresAt],
     );
+    const reason = before?.holder === null && before.handoffTo === p.me ? 'handoff' : p.reason;
     const epoch = r.rows[0]?.epoch;
     if (epoch === undefined) return undefined;
     await q.query(
       `INSERT INTO lease_events (doc_id, from_holder, to_holder, epoch, reason, start_seq, at)
        VALUES ($1, $2, $3, $4, $5, COALESCE((SELECT next_seq FROM doc_counters WHERE doc_id = $1), 1), $6)`,
-      [p.docId, before?.holder ?? null, p.me, epoch, p.reason, p.now],
+      [p.docId, before?.holder ?? null, p.me, epoch, reason, p.now],
     );
     return epoch;
   });
@@ -98,10 +99,17 @@ export const releaseLease = async (
   p: { docId: string; me: string; epoch: number; now: Date; graceMs: number },
 ): Promise<boolean> => {
   const r = await q.query(
-    `UPDATE doc_leases
-        SET holder = NULL, holder_addr = NULL,
-            expires_at = CASE WHEN handoff_to IS NULL THEN $4::timestamptz ELSE $5::timestamptz END
-      WHERE doc_id = $1 AND holder = $2 AND epoch = $3`,
+    `WITH prev AS (SELECT handoff_to FROM doc_leases WHERE doc_id = $1 AND holder = $2 AND epoch = $3 FOR UPDATE),
+          rel AS (
+            UPDATE doc_leases
+               SET holder = NULL, holder_addr = NULL,
+                   expires_at = CASE WHEN handoff_to IS NULL THEN $4::timestamptz ELSE $5::timestamptz END
+             WHERE doc_id = $1 AND holder = $2 AND epoch = $3
+            RETURNING doc_id)
+     INSERT INTO lease_events (doc_id, from_holder, to_holder, epoch, reason, start_seq, at)
+     SELECT $1, $2, NULL, $3, CASE WHEN prev.handoff_to IS NULL THEN 'release' ELSE 'handoff' END,
+            COALESCE((SELECT next_seq FROM doc_counters WHERE doc_id = $1), 1), $4
+       FROM prev JOIN rel ON true`,
     [p.docId, p.me, p.epoch, p.now, new Date(p.now.getTime() + p.graceMs)],
   );
   return r.rowCount === 1;

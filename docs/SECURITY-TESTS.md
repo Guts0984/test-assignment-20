@@ -66,6 +66,19 @@ switched off to prove its test fails, and then restored.
 | Join / rejoin while a copy is frozen or slow | never fails because of it | presence bounded to 400 ms (BUGS_FOUND #12) | all adversarial files run back to back | pass |
 | Update smuggling (packages/shared validator: protected section, commenter, ban, forged client id, foreign root, bad shape, corrupt bytes) | whole update rejected | as expected | `packages/shared/src/validation/validate-update.spec.ts` | pass |
 | Stale lease holder writes after wake-up, racing a takeover | nothing lands; the database trigger refuses a wrong epoch | as expected | `infra/db/test/int/lease-and-log.int.spec.ts` | pass |
+| **Inv 9** compaction while 5 people type, workers `kill -9`-ed in the middle of jobs and restarted | every snapshot + the updates after it equals a full replay (document and authorship); the log is only ever appended to; all jobs finish from Postgres alone | as expected, after BUGS_FOUND #17 | `apps/api/test/adv/inv09-compaction.adv.spec.ts`, `apps/worker/test/int/jobs-core.int.spec.ts` | pass |
+| **Inv 11** one mention, 3 real worker processes, repeated insertion by a second person | nothing before 30 s on the shared test clock, then exactly one notification and one finished job | as expected | `apps/api/test/adv/inv11-mentions.adv.spec.ts`, `apps/worker/test/int/notifications.int.spec.ts` | pass |
+| **Inv 11** mention deleted within 30 s; person removed from the page within 30 s | no notification, no row for that page in their inbox | as expected | same | pass |
+| **Inv 12** stranger, teammate without a share, and a person removed from a page call 20 endpoints on every copy (content, comments, versions, diff, restore, authorship, suggestions, protections, export, upload, file link, public link, move, delete), search and the socket | all answer exactly like "no such page" (404 `NOT_FOUND`); search returns nothing; the socket refuses the join | as expected | `apps/api/test/adv/inv12-permissions.adv.spec.ts` | pass |
+| **Inv 12** public link of a parent page | opens only that page; not children, siblings, comments or the socket; the token is not a bearer token; revoked link gives 404 | as expected | same | pass |
+| Upload: SVG, HTML, a lying `Content-Type`, empty and oversized bodies, viewer / stranger / anonymous | 415 / 400 / 413 / 403 / 404 / 401 with the shared error body; nothing stored | as expected | `apps/api/test/int/delivery.int.spec.ts` | pass |
+| Signed links: altered, truncated, extra segment, expired, and a valid link after the person lost access | 404 `NOT_FOUND`; access is checked again when the file is served | as expected | same | pass |
+| Export downloads | `Content-Disposition: attachment`, `nosniff`, sandboxing CSP; private to the requester | as expected | same | pass |
+| PDF renderer fed hostile text (`<img>`, `<script>`, `<link>`, `<iframe>` with URLs of a listening server), an image block with a URL as its id, another page's image | the listening server sees zero requests; only this page's own files are embedded | as expected | `apps/worker/test/int/export.int.spec.ts` | pass |
+| Admin routes without admin rights / without a token; move to a copy that does not exist | 403 / 401 / 400 | as expected | `apps/api/test/int/delivery.int.spec.ts`, `apps/api/test/adv/admin-move.adv.spec.ts` | pass |
+| Admin moves a document while 5 people type | no edit lost or duplicated, handoff recorded in the lease history, new epoch | as expected | `apps/api/test/adv/admin-move.adv.spec.ts` | pass |
+| Redis wiped (all queue keys deleted) while jobs are claimed or queued | claimed rows are claimed again and run once; pending rows are queued again | as expected | `apps/worker/test/int/redis-loss.int.spec.ts` | pass |
+| Two workers drain 12 jobs; digest raced by 3 workers | each outbox row finished once; one email per window | as expected | `apps/worker/test/int/redis-loss.int.spec.ts`, `apps/worker/test/int/notifications.int.spec.ts` | pass |
 
 ## Mutation checks
 
@@ -88,6 +101,11 @@ switched off to prove its test fails, and then restored.
 | Comment thread detaching | 2 | yes |
 | Thread re-attachment on restore | 1 | yes |
 | Seed audit: ban flag inverted | seed consistency test failed with `DIRECT_EDIT_BANNED` | yes |
+| Mention job: ignore "the mention was deleted" | inv 11 mentions: deleted-within-30-s test | yes |
+| Mention job: ignore "the person lost access" | inv 11 mentions: lost-access test | yes |
+| Mention delay: `run_after = now` instead of now + 30 s | inv 11 mentions: two tests | yes |
+| Search ACL filter removed | inv 12: two tests | yes |
+| Export creation without the page access check | inv 12: two tests | yes |
 
 More rows (lease epoch check, unique-constraint dedup, protected-section check, client-id check,
 suggestion `state='open'` guard, `acl_version` check, mention dedup key, update rate limiter, zod

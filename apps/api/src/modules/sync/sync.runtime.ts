@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { Logger } from '@nestjs/common';
 import type { Core } from '../../bootstrap/core';
 import { createHostManager, type HostManager } from '../leases/domain/host-manager';
-import { startCommitListener, type CommitListener } from './domain/commit-listener';
+import { startNotifyListener, type CommitListener } from '@docs/db/notify-listener';
 import { createHub, type Hub } from './domain/hub';
 import { createInstance, type Instance } from './domain/instance';
 import { createInternalClient, createInternalServer, type InternalClient } from './domain/internal';
@@ -56,7 +56,7 @@ export const createSyncRuntime = (core: Core): SyncRuntime => {
 
   const engine = createWriteEngine({
     pool, clock, manager, maxUpdateBytes: env.LIMIT_UPDATE_MAX_BYTES, maxStructs: MAX_STRUCTS, compactionEvery: env.COMPACTION_EVERY_N_UPDATES,
-    versionIdleMs: VERSION_IDLE_MS, retryAfterMs: env.LEASE_POLL_MS, emit: hub.broadcast, threadsChanged: hub.threadsChanged,
+    versionIdleMs: VERSION_IDLE_MS, retryAfterMs: env.LEASE_POLL_MS, emit: hub.broadcast, threadsChanged: hub.threadsChanged, mentionDelayMs: env.MENTION_DELAY_MS,
   });
 
   const commands = createCommandEngine({
@@ -93,7 +93,18 @@ export const createSyncRuntime = (core: Core): SyncRuntime => {
       address = `http://${env.INTERNAL_HOST}:${(server.address() as AddressInfo).port}`;
       await instance.start();
       manager.start();
-      listener = startCommitListener({ connectionString: env.DATABASE_URL, onCommitted: hub.hintHead });
+      listener = startNotifyListener({
+        connectionString: env.DATABASE_URL,
+        handlers: {
+          doc_committed: (payload) => {
+            const [docId, seq] = payload.split(':');
+            if (docId && seq && Number.isInteger(Number(seq))) hub.hintHead(docId, Number(seq));
+          },
+          notification: (userId) => hub.notifyUser(userId),
+          // the shared test clock: only present, and only followed, when time is controlled
+          ...(core.offsetClock ? { test_clock: (v: string) => core.offsetClock?.set(Number(v)) } : {}),
+        },
+      });
       logger.log(`${me} internal address ${address}`);
     },
     stop: async () => {

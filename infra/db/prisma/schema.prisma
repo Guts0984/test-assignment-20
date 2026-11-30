@@ -414,3 +414,10 @@ model Export {
   @@index([pageId])
   @@map("exports")
 }
+
+model TestClock {
+  id       Int    @id @db.SmallInt
+  offsetMs BigInt @map("offset_ms")
+
+  @@map("test_clock")
+}

@@ -15,6 +15,8 @@ export type Hub = {
   readonly hintHead: (docId: string, seq: number) => void;
   /** Tells every client of the document that its comment threads changed (they refetch them). */
   readonly threadsChanged: (docId: string) => void;
+  /** Tells a user's live connections (any copy) that they have a new notification. */
+  readonly notifyUser: (userId: string) => void;
   /** Removes a user's connections to a document on THIS copy. */
   readonly kick: (docId: string, userId: string) => Promise<number>;
   readonly disconnectAll: () => void;
@@ -44,6 +46,9 @@ export const createHub = (): Hub => {
     },
     threadsChanged: (docId) => {
       server?.to(roomOf(docId)).emit(EVENTS.threads, { docId });
+    },
+    notifyUser: (userId) => {
+      server?.to(`user:${userId}`).emit(EVENTS.notification, { userId });
     },
     kick: async (docId, userId) => {
       const sockets = await need().local.in(roomOf(docId)).fetchSockets();

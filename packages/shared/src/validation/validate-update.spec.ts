@@ -228,6 +228,13 @@ describe('validateUpdate: document shape', () => {
     const url = edit(ED, (d) => fragmentOf(d).insert(0, [element('image', { bid: 'i', fileId: 'f', src: 'http://169.254.169.254/' })]));
     expect(codeOf(run(sender(ED, 'editor'), url))).toBe('INVALID_DOCUMENT_SHAPE');
   });
+
+  it('accepts an image only by the id of an uploaded file, never a url or any other string', () => {
+    const odd = edit(ED, (d) => fragmentOf(d).insert(0, [element('image', { bid: 'i', fileId: 'http://127.0.0.1:9/x', alt: '' })]));
+    expect(codeOf(run(sender(ED, 'editor'), odd))).toBe('INVALID_DOCUMENT_SHAPE');
+    const good = edit(ED, (d) => fragmentOf(d).insert(0, [element('image', { bid: 'i', fileId: '0b6d6a52-5b0e-4c1c-9d3e-2f3a4b5c6d7e', alt: '' })]));
+    expect(run(sender(ED, 'editor'), good).ok).toBe(true);
+  });
 });
 
 describe('validateUpdate: direct-edit ban and suggestions', () => {

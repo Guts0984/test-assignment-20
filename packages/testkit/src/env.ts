@@ -4,6 +4,9 @@ const schema = z.object({
   TEST_DATABASE_ADMIN_URL: z.string().url(),
   REDIS_URL: z.string().url(),
   REDIS_CHAOS_URL: z.string().url().optional(),
+  MAILPIT_API_URL: z.string().url().default('http://localhost:8025'),
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().default(1025),
   TEST_RUN_ID: z.string().regex(/^[a-z0-9]+$/).optional(),
   STRESS_ITERATIONS: z.coerce.number().int().positive().default(3),
 });

@@ -10,6 +10,8 @@ import { mapException } from '../common/error-mapping';
 import type { Core } from './core';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const isUpload = (req: Request): boolean => req.method === 'POST' && /^\/api\/pages\/[^/]+\/files\/?$/.test(req.path);
 
 export const buildOpenApi = (app: INestApplication) =>
   cleanupOpenApiDoc(
@@ -52,14 +54,15 @@ export const configureApp = (app: INestApplication, core: Core): void => {
   // A body must be JSON: refusing other types also blocks simple cross-site form posts.
   app.use((req: Request, res: Response, next: NextFunction) => {
     const hasBody = BODY_METHODS.has(req.method) && (Number(req.headers['content-length'] ?? 0) > 0 || req.headers['transfer-encoding'] !== undefined);
-    if (hasBody && !req.is('application/json')) {
+    if (hasBody && !isUpload(req) && !req.is('application/json')) { // an upload's type is checked after authentication, by the route itself
       const m = mapException({ type: 'charset.unsupported' });
       res.status(m.status).json(m.body);
       return;
     }
     next();
   });
-  app.use(express.json({ limit: env.BODY_LIMIT_BYTES, strict: true }));
+  const rawImage = express.raw({ type: IMAGE_TYPES, limit: env.UPLOAD_MAX_BYTES });
+  app.use((req: Request, res: Response, next: NextFunction) => (isUpload(req) ? rawImage(req, res, next) : express.json({ limit: env.BODY_LIMIT_BYTES, strict: true })(req, res, next)));
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
     const m = mapException(err);
