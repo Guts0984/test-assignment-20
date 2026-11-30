@@ -14,6 +14,7 @@ import { parseApiEnv } from '../src/config/env.schema';
 const placeholder = {
   DATABASE_URL: 'postgres://placeholder:placeholder@localhost:5432/placeholder',
   JWT_ACCESS_SECRET: 'placeholder-secret-placeholder-secret-0123',
+  INTERNAL_SECRET: 'placeholder-internal-secret',
   LIMIT_UPDATES_PER_SEC: '1', LIMIT_UPDATES_BURST: '1', LIMIT_UPDATE_MAX_BYTES: '1',
   LIMIT_LOGIN_PER_ACCOUNT_IP: '1', LIMIT_LOGIN_WINDOW_SEC: '1', LIMIT_REGISTER_PER_HOUR: '1', LIMIT_INVITES_PER_HOUR: '1',
   IP_LIMIT_LOGIN_PER_MIN: '1', IP_LIMIT_PASSWORD_RESET_PER_HOUR: '1', IP_LIMIT_UPLOAD_PER_MIN: '1',

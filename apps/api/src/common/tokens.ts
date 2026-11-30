@@ -12,4 +12,7 @@ export const TOKENS = {
   ACL: 'ACL',
   PUBLIC_LINKS: 'PUBLIC_LINKS',
   REVOCATION: 'REVOCATION',
+  SYNC: 'SYNC',
+  HUB: 'HUB',
+  SYNC_RUNTIME: 'SYNC_RUNTIME',
 } as const;

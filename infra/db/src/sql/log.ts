@@ -93,3 +93,8 @@ export const insertSnapshot = async (
   );
   return r.rowCount === 1;
 };
+
+/** Tells every api copy that `seq` of this document is committed (delivered when the transaction commits). */
+export const notifyCommitted = async (q: Queryable, docId: string, seq: number): Promise<void> => {
+  await q.query('SELECT pg_notify($1, $2)', ['doc_committed', `${docId}:${seq}`]);
+};

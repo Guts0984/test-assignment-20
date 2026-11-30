@@ -5,6 +5,7 @@ import type { WorkerContext } from '@docs/testkit/worker-context';
 import { AppModule } from '../../src/app.module';
 import type { RevocationPort } from '../../src/modules/acl/domain/acl-service';
 import { configureApp } from '../../src/bootstrap/configure-app';
+import { useRealtime } from '../../src/bootstrap/realtime';
 import { closeCore, createCore, type Core } from '../../src/bootstrap/core';
 import { parseApiEnv } from '../../src/config/env.schema';
 
@@ -59,6 +60,9 @@ export const startApi = async (
     TEST_HOOKS: '1',
     ARGON2_MEMORY_KIB: '4096',
     TRUSTED_PROXY_CIDRS: '127.0.0.1/32',
+    INTERNAL_PORT: '0',
+    LEASE_POLL_MS: '200',
+    FORWARD_TIMEOUT_MS: '500',
     NODE_ENV: 'test',
     ...LOOSE_LIMITS,
     ...overrides,
@@ -66,8 +70,9 @@ export const startApi = async (
   if (!parsed.success) throw new Error(`Invalid test env: ${JSON.stringify(parsed.error.issues)}`);
   const core = createCore(Object.freeze(parsed.data));
   if (opts.connectRedis !== false) await core.redis.connect();
-  const app = await NestFactory.create(AppModule.register(core, revocation), { bodyParser: false, logger: false });
+  const app = await NestFactory.create(AppModule.register(core, revocation), { bodyParser: false, logger: ['error'] });
   configureApp(app, core);
+  useRealtime(app, core);
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address() as { port: number };
   return {

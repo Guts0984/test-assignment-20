@@ -8,6 +8,9 @@ import { authProviders } from './modules/auth/auth.providers';
 import { AclController } from './modules/acl/acl.controller';
 import { domainProviders } from './modules/domain.providers';
 import type { RevocationPort } from './modules/acl/domain/acl-service';
+import { SyncGateway } from './modules/sync/sync.gateway';
+import { SyncLifecycle } from './modules/sync/sync.lifecycle';
+import { createSyncRuntime } from './modules/sync/sync.runtime';
 import { PagesController } from './modules/pages/pages.controller';
 import { PublicLinksController } from './modules/public-links/public-links.controller';
 import { TeamsController } from './modules/teams/teams.controller';
@@ -16,6 +19,7 @@ import { TeamsController } from './modules/teams/teams.controller';
 export class AppModule {
   /** Wires the feature controllers to the dependencies in `core`. */
   static register(core: Core, revocation?: RevocationPort): DynamicModule {
+    const runtime = createSyncRuntime(core);
     return {
       module: AppModule,
       controllers: [AuthController, MeController, TeamsController, PagesController, AclController, PublicLinksController],
@@ -25,8 +29,14 @@ export class AppModule {
         { provide: TOKENS.REDIS, useValue: core.redis },
         { provide: TOKENS.CLOCK, useValue: core.clock },
         { provide: TOKENS.LIMITER, useValue: core.limiter },
+        { provide: TOKENS.TRUSTED_PROXIES, useValue: core.proxies },
+        { provide: TOKENS.SYNC, useValue: runtime.sync },
+        { provide: TOKENS.HUB, useValue: runtime.hub },
+        { provide: TOKENS.SYNC_RUNTIME, useValue: runtime },
+        SyncGateway,
+        SyncLifecycle,
         ...authProviders(core),
-        ...domainProviders(core, revocation),
+        ...domainProviders(core, revocation ?? runtime.revocation),
         { provide: APP_GUARD, useClass: AuthGuard },
       ],
     };

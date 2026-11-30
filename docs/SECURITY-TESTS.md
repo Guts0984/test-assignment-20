@@ -33,6 +33,22 @@ switched off to prove its test fails, and then restored.
 | Hostile bodies and path params on every route (proto pollution, deep nesting, SQL, null bytes, huge strings, truncated JSON) | never 5xx, shared error body, no stack / SQL / paths | all routes | same | pass |
 | Oversize body, wrong content type, malformed JSON | 413 / 415 / 400 with stable codes | as expected | `auth.int.spec.ts` | pass |
 | Disallowed CORS origin | no `Access-Control-Allow-Origin` | as expected | same | pass |
+| Socket handshake without / with garbage token, from a foreign browser origin | refused with a stable code | as expected | `apps/api/test/int/sync.int.spec.ts` | pass |
+| Join, update, sync or presence on a document the socket never joined or cannot read | `NOT_FOUND` / `FORBIDDEN`, existence not revealed | as expected | same | pass |
+| Malformed socket messages (wrong types, negative or fractional seq, non-bytes) | `VALIDATION_FAILED`, handler always answers | as expected | same | pass |
+| Commenter's edit sent by hand | rejected whole, no client content reaches anyone | as expected | same | pass |
+| Content written under another user's Yjs client id | `CLIENT_ID_FORBIDDEN`, nothing stored | as expected | same | pass |
+| Corrupt / empty / junk update bytes | rejected, document keeps working | as expected | same | pass |
+| Same update sent 12 times through two copies | stored once, same seq for every sender | as expected | same | pass |
+| Update flood from one user | `retry RATE_LIMITED` with hint, another user unaffected | as expected | same | pass |
+| Oversize update | `UPDATE_TOO_LARGE` before decoding | as expected | same | pass |
+| Rejected update followed by an independent edit of the same client | the gap is filled, the edit lands | as expected | same | pass |
+| Stale owner (lease taken over) writes with its old epoch | `retry LEASE_LOST`, nothing in Postgres | as expected | `apps/api/test/int/sync-ownership.int.spec.ts` | pass |
+| Revocation while connected on two copies | both sockets cut before the response returns; no later update, cursor or sync | as expected | same | pass |
+| Revocation without cutting the socket | `ACCESS_REVOKED` from the write transaction | as expected | same | pass |
+| Direct edit under the ban, suggestion under the ban | rejected / accepted, suggestion row created | as expected | same | pass |
+| Forged name or user id in a presence message | server-stamped identity wins | as expected | same | pass |
+| Presence flood, oversized cursor | throttled / `VALIDATION_FAILED` | as expected | same | pass |
 | Update smuggling (protected section, commenter, ban, forged client id, foreign root, bad shape, corrupt bytes) | whole update rejected | as expected | `packages/shared/src/validation/validate-update.spec.ts` | pass |
 | Stale lease holder writes after wake-up, racing a takeover | nothing lands; the database trigger refuses a wrong epoch | as expected | `infra/db/test/int/lease-and-log.int.spec.ts` | pass |
 
@@ -44,6 +60,11 @@ switched off to prove its test fails, and then restored.
 | Per-IP login limiter | 8 of 16 in `rate-limits.adv.spec.ts` | yes |
 | Per-(account, IP) login lockout | 1 | yes |
 | Trusted-proxy check (believe `X-Forwarded-For` from anyone) | 2 | yes |
+| Lease check in the application off (trigger on) | none: the database trigger refuses the stale epoch (defence in depth) | yes |
+| Lease check in the application AND the database trigger off | 1 (stale owner write lands) | yes |
+| ACL check inside the write transaction off | 1 | yes |
+| Client-id ownership check off | 1 | yes |
+| Duplicate lookup off (only the unique constraint left) | 1 | yes |
 | Seed audit: ban flag inverted | seed consistency test failed with `DIRECT_EDIT_BANNED` | yes |
 
 More rows (lease epoch check, unique-constraint dedup, protected-section check, client-id check,
