@@ -518,6 +518,25 @@ importers:
         specifier: ^8
         version: 8.23.1
 
+  scripts/chaos:
+    dependencies:
+      '@docs/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      pg:
+        specifier: ^8
+        version: 8.23.1
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.19.4
+      '@types/pg':
+        specifier: ^8
+        version: 8.23.1
+
 packages:
 
   '@alloc/quick-lru@5.3.0':

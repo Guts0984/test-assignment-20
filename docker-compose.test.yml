@@ -1,0 +1,27 @@
+# The "test" profile of the stack: loose limits so acceptance scenarios, chaos clients and the perf script (all from one
+# machine) never trip a limiter, Postgres on tmpfs, test hooks on. Use with its own project name and always `down -v` after:
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml -p docs-e2e up --build --wait
+x-loose-limits: &loose-limits
+  LIMIT_UPDATES_PER_SEC: "100000"
+  LIMIT_UPDATES_BURST: "100000"
+  LIMIT_UPDATE_MAX_BYTES: "1048576"
+  LIMIT_LOGIN_PER_ACCOUNT_IP: "100000"
+  LIMIT_REGISTER_PER_HOUR: "100000"
+  LIMIT_INVITES_PER_HOUR: "100000"
+  IP_LIMIT_LOGIN_PER_MIN: "100000"
+  IP_LIMIT_PASSWORD_RESET_PER_HOUR: "100000"
+  IP_LIMIT_UPLOAD_PER_MIN: "100000"
+  IP_LIMIT_SEARCH_PER_MIN: "100000"
+  IP_LIMIT_EXPORT_PER_HOUR: "100000"
+  IP_LIMIT_WS_HANDSHAKE_PER_MIN: "100000"
+  TEST_HOOKS: "1"
+  CLOCK_MODE: controlled
+
+services:
+  postgres:
+    tmpfs: ["/var/lib/postgresql/data"]
+    volumes: !reset []
+  api1: { environment: *loose-limits }
+  api2: { environment: *loose-limits }
+  api3: { environment: *loose-limits }
+  worker: { environment: { CLOCK_MODE: controlled } }

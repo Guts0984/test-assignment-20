@@ -890,8 +890,8 @@ Additional items:
 - [x] 5b sync adversarial suite (on main, CI green on Linux and macOS)
 - [x] 6 collaboration features (on main, CI green)
 - [x] 7 worker + admin (on main, CI green on Linux and macOS)
-- [ ] 8 web (committed on dev, awaiting CI)
-- [ ] 9 full compose + chaos
+- [x] 8 web (on main, CI green)
+- [ ] 9 full compose + chaos (committed on dev, awaiting CI)
 - [ ] 10 e2e + stress + perf
 - [ ] 11 README + acceptance
 

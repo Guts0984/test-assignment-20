@@ -16,7 +16,8 @@
     "check:forbidden-deps": "tsx scripts/check-forbidden-deps.ts",
     "check:leftovers": "tsx scripts/check-leftovers.ts",
     "client:gen": "pnpm --filter @docs/web client:gen",
-    "client:check": "bash scripts/client-check.sh"
+    "client:check": "bash scripts/client-check.sh",
+    "chaos": "tsx scripts/chaos/main.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9",

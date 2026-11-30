@@ -1,6 +1,35 @@
-# Backing services for local development and tests. The full application stack
-# (nginx, api x3, worker, web) is added in the compose block of the commit plan.
+# The whole system: `cp .env.example .env && docker compose up --build`, then open http://localhost:8080.
+# The same file serves the tests: `docker compose up -d postgres redis mailpit` is enough for test:unit/int/adv.
 name: docs
+
+x-app: &app
+  build: { context: ., dockerfile: infra/docker/app.Dockerfile, args: { NEXT_PUBLIC_TEST_HOOKS: "${NEXT_PUBLIC_TEST_HOOKS:-0}" } }
+  image: docs-app
+  env_file: .env
+  restart: unless-stopped
+
+# Inside the compose network the services reach each other by name; these replace the host-oriented values of .env.
+x-container-env: &container-env
+  DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: http://minio:9000
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  NODE_ENV: production
+
+x-api: &api
+  <<: *app
+  working_dir: /repo/apps/api
+  command: ["node", "--import", "tsx", "src/main.ts"]
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+    minio: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS http://localhost:3000/docs-json >/dev/null"]
+    interval: 3s
+    timeout: 3s
+    retries: 40
 
 services:
   postgres:
@@ -9,7 +38,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+    command: ["postgres", "-c", "max_connections=200"]
     ports: ["127.0.0.1:${POSTGRES_PORT}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 2s
@@ -25,6 +56,7 @@ services:
       timeout: 3s
       retries: 30
 
+  # Only for the tests that wipe Redis (FLUSHALL): never the shared one.
   redis-chaos:
     image: redis:7
     profiles: ["test"]
@@ -36,17 +68,80 @@ services:
       retries: 30
 
   minio:
-    image: minio/minio
-    command: server /data --console-address ":9001"
+    build: { context: ., dockerfile: infra/docker/minio.Dockerfile }
+    image: docs-minio
+    command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
     ports:
       - "127.0.0.1:${MINIO_PORT}:9000"
       - "127.0.0.1:${MINIO_CONSOLE_PORT}:9001"
+    volumes: ["miniodata:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
 
   mailpit:
     image: axllent/mailpit
     ports:
       - "127.0.0.1:${SMTP_PORT}:1025"
       - "127.0.0.1:${MAILPIT_UI_PORT}:8025"
+
+  # Applies the migrations and, on an empty database only, the demo data. Then it exits.
+  migrate:
+    <<: *app
+    restart: "no"
+    working_dir: /repo
+    command: ["sh", "-c", "pnpm --filter @docs/db migrate && pnpm --filter @docs/db seed"]
+    environment: *container-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api1:
+    <<: *api
+    environment: { <<: *container-env, INSTANCE_ID: api1, INTERNAL_HOST: api1 }
+  api2:
+    <<: *api
+    environment: { <<: *container-env, INSTANCE_ID: api2, INTERNAL_HOST: api2 }
+  api3:
+    <<: *api
+    environment: { <<: *container-env, INSTANCE_ID: api3, INTERNAL_HOST: api3 }
+
+  worker:
+    <<: *app
+    working_dir: /repo/apps/worker
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment: { <<: *container-env, PDF_NO_SANDBOX: "1" }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  web:
+    <<: *app
+    working_dir: /repo/apps/web
+    command: ["pnpm", "exec", "next", "start", "-p", "3100"]
+    environment: { NODE_ENV: production }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3100/login >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes: ["./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["${HTTP_PORT:-8080}:80"]
+    depends_on:
+      api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+      api3: { condition: service_healthy }
+      web: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  miniodata:
