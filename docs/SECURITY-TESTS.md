@@ -49,6 +49,14 @@ switched off to prove its test fails, and then restored.
 | Direct edit under the ban, suggestion under the ban | rejected / accepted, suggestion row created | as expected | same | pass |
 | Forged name or user id in a presence message | server-stamped identity wins | as expected | same | pass |
 | Presence flood, oversized cursor | throttled / `VALIDATION_FAILED` | as expected | same | pass |
+| **Inv 7** 12 simultaneous accept/reject through 3 copies; accept racing an edit of the suggestion's own text | exactly one decision, 409 for the rest, identical text on every client; a late edit is refused and shown to its author | as expected | `apps/api/test/adv/inv07-suggestion-race.adv.spec.ts`, `apps/api/test/int/collab.int.spec.ts` | pass |
+| Re-sending text under a decided suggestion's id | refused (`SUGGESTION_ALREADY_DECIDED`), the suggestion stays decided | found and fixed (BUGS_FOUND #13) | `apps/api/test/int/collab.int.spec.ts` | pass |
+| **Inv 8** two people type interleaved in one sentence, each undoes their own | only that person's text disappears, everyone converges | as expected | `apps/api/test/adv/inv08-own-undo.adv.spec.ts` | pass |
+| **Inv 10** two devices edit offline while the owner protects their block | allowed edits land everywhere, forbidden ones rejected and listed for their author, nothing doubled | as expected | `apps/api/test/adv/inv10-offline-merge.adv.spec.ts`, `packages/shared/src/sync-client/engine.spec.ts` | pass |
+| **Inv 11 (comments)** thread under 5 people typing around it; fragment deleted; version restored | stays on the text on every client, `detached` after deletion, `open` and anchored again after restore | as expected | `apps/api/test/adv/inv11-comments.adv.spec.ts`, `apps/api/test/int/collab.int.spec.ts` | pass |
+| Protect / unprotect / allowed editors / restore by a person who may not touch a protected block | owner only; refused for others | as expected | `apps/api/test/int/collab.int.spec.ts` | pass |
+| Viewer or commenter deciding, restoring, versioning; stranger reading threads, versions, authorship | 403 / 404 | as expected | same | pass |
+| Mentions in comments of people who cannot read the page | no notification job for them; one job per comment | as expected | same | pass |
 | **Inv 1** 20 people typing/deleting in one paragraph through 3 real api processes with random connection drops | everyone and the server identical; every acked edit present; log contiguous; one lease epoch per owner | as expected (looped `STRESS_ITERATIONS` times) | `apps/api/test/adv/inv01-convergence.adv.spec.ts` | pass |
 | **Inv 2** owner frozen with `SIGSTOP` mid-typing, then resumed | another copy owns the document in < 5 s, edits continue, the woken copy cannot acknowledge anything, all converge | takeover well under budget | `apps/api/test/adv/inv02-frozen-owner.adv.spec.ts` | pass |
 | **Inv 3** `kill -9` of the owner + `FLUSHALL` (dedicated chaos Redis) right after an ack | the acked edit is in Postgres, the unacked one is resent, document back in < 5 s; works with no Redis at all | as expected | `apps/api/test/adv/inv03-kill-flush.adv.spec.ts` | pass |
@@ -73,6 +81,12 @@ switched off to prove its test fails, and then restored.
 | Client-id ownership check off | 1 | yes |
 | Duplicate lookup off (only the unique constraint left) | 1 | yes |
 | Revocation: read the role in the same statement as the page lock (stale snapshot) | 1 deterministic int test (and the revocation invariant under load) | yes |
+| Suggestion decision: compare-and-set `state = 'open'` off, early check kept | none: the owner's per-document write queue already serialises decisions (defence in depth) | yes |
+| Suggestion decision: early check AND compare-and-set off | 1 (two decisions both win) | yes |
+| Decided-suggestion id guard in the write path | 1 | yes |
+| Accepted text re-attributed to its suggester | 1 | yes |
+| Comment thread detaching | 2 | yes |
+| Thread re-attachment on restore | 1 | yes |
 | Seed audit: ban flag inverted | seed consistency test failed with `DIRECT_EDIT_BANNED` | yes |
 
 More rows (lease epoch check, unique-constraint dedup, protected-section check, client-id check,

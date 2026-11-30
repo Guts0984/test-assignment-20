@@ -15,4 +15,5 @@ export const TOKENS = {
   SYNC: 'SYNC',
   HUB: 'HUB',
   SYNC_RUNTIME: 'SYNC_RUNTIME',
+  COLLAB: 'COLLAB',
 } as const;

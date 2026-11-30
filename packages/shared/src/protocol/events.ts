@@ -19,6 +19,7 @@ export const EVENTS = {
   peers: 'doc:peers',
   head: 'doc:head',
   left: 'doc:left',
+  threads: 'doc:threads',
   revoked: 'doc:revoked',
   leaseChanged: 'doc:lease',
 } as const;

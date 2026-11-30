@@ -12,6 +12,7 @@ import { clockRanges, makeFiller } from '@docs/shared/validation/filler';
 import { validateUpdate } from '@docs/shared/validation/validate-update';
 import type { Clock } from '../../../common/clock';
 import type { Host, HostManager } from '../../leases/domain/host-manager';
+import { hasDeletions, reconcileThreads } from './threads';
 
 export type SubmitInput = {
   readonly docId: string;
@@ -48,6 +49,7 @@ export type EngineDeps = {
   readonly versionIdleMs: number;
   readonly retryAfterMs: number;
   readonly emit: (c: Committed) => void;
+  readonly threadsChanged: (docId: string) => void;
 };
 
 const LEASE_LOST_TAG = 'LEASE_LOST';
@@ -84,7 +86,7 @@ export const createWriteEngine = (d: EngineDeps) => {
       return { result: { status: 'rejected', code: why.rows[0]?.code ?? 'INVALID_UPDATE', message: 'This update was rejected earlier' } };
     }
 
-    const verdict = validateUpdate({
+    let verdict = validateUpdate({
       base: host.doc,
       update: input.update,
       sender: { userId: input.userId, role: access.role, allowedClientIds: await clientIdsOf(tx, host.docId, input.userId) },
@@ -93,6 +95,13 @@ export const createWriteEngine = (d: EngineDeps) => {
       maxUpdateBytes: d.maxUpdateBytes,
       maxStructs: d.maxStructs,
     });
+
+    // A suggestion id that already has a row is either decided (its marks left the document) or being reused:
+    // either way the update must not bring it back. This is what keeps "decided once" true for the text as well.
+    if (verdict.ok && verdict.value.newSuggestions.length > 0) {
+      const taken = await tx.query<{ id: string }>('SELECT id FROM suggestions WHERE id = ANY($1::uuid[])', [verdict.value.newSuggestions.map((n) => n.sid)]);
+      if (taken.rowCount > 0) verdict = { ok: false, error: { code: 'SUGGESTION_ALREADY_DECIDED', message: 'That suggestion was already decided and cannot be reopened' } };
+    }
 
     if (!verdict.ok) {
       const { code, message } = verdict.error;
@@ -170,6 +179,7 @@ export const createWriteEngine = (d: EngineDeps) => {
           Y.applyUpdate(host.doc, step.applied, 'commit');
           host.headSeq = Math.max(host.headSeq, step.committed.seq);
           d.emit(step.committed);
+          if (hasDeletions(Y.decodeUpdate, step.applied) && (await reconcileThreads(d.pool, host, step.committed.seq))) d.threadsChanged(host.docId);
         }
         return step.result;
       } catch (e) {

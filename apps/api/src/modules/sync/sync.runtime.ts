@@ -9,6 +9,7 @@ import { createInstance, type Instance } from './domain/instance';
 import { createInternalClient, createInternalServer, type InternalClient } from './domain/internal';
 import { createRevocation } from './domain/revocation';
 import { createSyncService, type SyncService } from './domain/sync-service';
+import { createCommandEngine } from './domain/command-engine';
 import { createWriteEngine } from './domain/write-engine';
 
 export type SyncRuntime = {
@@ -55,11 +56,15 @@ export const createSyncRuntime = (core: Core): SyncRuntime => {
 
   const engine = createWriteEngine({
     pool, clock, manager, maxUpdateBytes: env.LIMIT_UPDATE_MAX_BYTES, maxStructs: MAX_STRUCTS, compactionEvery: env.COMPACTION_EVERY_N_UPDATES,
-    versionIdleMs: VERSION_IDLE_MS, retryAfterMs: env.LEASE_POLL_MS, emit: hub.broadcast,
+    versionIdleMs: VERSION_IDLE_MS, retryAfterMs: env.LEASE_POLL_MS, emit: hub.broadcast, threadsChanged: hub.threadsChanged,
+  });
+
+  const commands = createCommandEngine({
+    pool, clock, manager, maxUpdateBytes: env.LIMIT_UPDATE_MAX_BYTES, maxStructs: MAX_STRUCTS, emit: hub.broadcast, threadsChanged: hub.threadsChanged,
   });
 
   const sync = createSyncService({
-    pool, clock, manager, engine, limiter, internal,
+    pool, clock, manager, engine, commands, limiter, internal,
     config: { updatesPerSec: env.LIMIT_UPDATES_PER_SEC, updatesBurst: env.LIMIT_UPDATES_BURST, maxUpdateBytes: env.LIMIT_UPDATE_MAX_BYTES, pollMs: env.LEASE_POLL_MS, maxCatchUpRows: 2000 },
   });
 
@@ -70,6 +75,7 @@ export const createSyncRuntime = (core: Core): SyncRuntime => {
     maxBodyBytes: env.LIMIT_UPDATE_MAX_BYTES * 2 + 4096,
     handlers: {
       forward: sync.submitForwarded,
+      command: (docId, userId, command) => sync.runForwardedCommand(userId, docId, command),
       revoke: async (pageId, userId) => void (await hub.kick(pageId, userId)),
       advanceClock: (ms) => core.offsetClock?.advance(ms),
       hosted: () => manager.list().map((h) => ({ docId: h.docId, epoch: h.epoch, headSeq: h.headSeq })),

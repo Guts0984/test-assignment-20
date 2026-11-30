@@ -32,6 +32,8 @@ export type Peer = {
   readonly del: (pos: number, n: number) => void;
   readonly format: (from: number, len: number) => void;
   readonly undo: () => boolean;
+  /** Forgets what can be undone (e.g. the setup edits), so undo only touches what the test does next. */
+  readonly clearUndo: () => void;
   readonly editBlock: (fn: (doc: Y.Doc) => void) => void;
   readonly goOffline: () => void;
   readonly goOnline: () => void;
@@ -221,6 +223,7 @@ export const createPeer = async (o: PeerOptions): Promise<Peer> => {
       u.undo();
       return true;
     },
+    clearUndo: () => undo?.clear(),
     goOffline: () => {
       blocked = true;
       const s = socket;

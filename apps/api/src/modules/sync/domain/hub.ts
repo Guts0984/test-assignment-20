@@ -13,6 +13,8 @@ export type Hub = {
   readonly broadcast: (c: Committed) => void;
   /** Tells this copy's clients how far the document has been committed, so a missed broadcast is noticed. */
   readonly hintHead: (docId: string, seq: number) => void;
+  /** Tells every client of the document that its comment threads changed (they refetch them). */
+  readonly threadsChanged: (docId: string) => void;
   /** Removes a user's connections to a document on THIS copy. */
   readonly kick: (docId: string, userId: string) => Promise<number>;
   readonly disconnectAll: () => void;
@@ -39,6 +41,9 @@ export const createHub = (): Hub => {
     },
     hintHead: (docId, seq) => {
       server?.local.to(roomOf(docId)).emit(EVENTS.head, { docId, seq });
+    },
+    threadsChanged: (docId) => {
+      server?.to(roomOf(docId)).emit(EVENTS.threads, { docId });
     },
     kick: async (docId, userId) => {
       const sockets = await need().local.in(roomOf(docId)).fetchSockets();

@@ -8,6 +8,8 @@ import { authProviders } from './modules/auth/auth.providers';
 import { AclController } from './modules/acl/acl.controller';
 import { domainProviders } from './modules/domain.providers';
 import type { RevocationPort } from './modules/acl/domain/acl-service';
+import { CommentsController, ProtectionsController, SuggestionsController, VersionsController } from './modules/collab/collab.controller';
+import { createCollabService } from './modules/collab/domain/collab-service';
 import { SyncGateway } from './modules/sync/sync.gateway';
 import { SyncLifecycle } from './modules/sync/sync.lifecycle';
 import { createSyncRuntime } from './modules/sync/sync.runtime';
@@ -22,7 +24,7 @@ export class AppModule {
     const runtime = createSyncRuntime(core);
     return {
       module: AppModule,
-      controllers: [AuthController, MeController, TeamsController, PagesController, AclController, PublicLinksController],
+      controllers: [AuthController, MeController, TeamsController, PagesController, AclController, PublicLinksController, ProtectionsController, SuggestionsController, CommentsController, VersionsController],
       providers: [
         { provide: TOKENS.ENV, useValue: core.env },
         { provide: TOKENS.PG_POOL, useValue: core.pool },
@@ -33,6 +35,7 @@ export class AppModule {
         { provide: TOKENS.SYNC, useValue: runtime.sync },
         { provide: TOKENS.HUB, useValue: runtime.hub },
         { provide: TOKENS.SYNC_RUNTIME, useValue: runtime },
+        { provide: TOKENS.COLLAB, useValue: createCollabService({ pool: core.pool, clock: core.clock, sync: runtime.sync, hub: runtime.hub }) },
         SyncGateway,
         SyncLifecycle,
         ...authProviders(core),

@@ -3,6 +3,7 @@ import http from 'node:http';
 import { z } from 'zod';
 import type { ErrorCode } from '@docs/shared/errors/codes';
 import { ERROR_CODE_LIST } from '@docs/shared/errors/codes';
+import { commandResultSchema, commandSchema, type Command, type CommandResult } from '@docs/shared/protocol/commands';
 import type { SubmitInput, SubmitResult } from './write-engine';
 
 const code = z.enum(ERROR_CODE_LIST as [ErrorCode, ...ErrorCode[]]);
@@ -20,11 +21,13 @@ const forwardSchema = z.object({
   clientUpdateId: z.uuid(),
   update: z.string(),
 });
+const commandRequestSchema = z.object({ docId: z.uuid(), userId: z.uuid(), command: commandSchema });
 const revokeSchema = z.object({ pageId: z.uuid(), userId: z.uuid() });
 const clockSchema = z.object({ advanceMs: z.number().int() });
 
 export type InternalHandlers = {
   readonly forward: (input: SubmitInput) => Promise<SubmitResult>;
+  readonly command: (docId: string, userId: string, command: Command) => Promise<CommandResult>;
   readonly revoke: (pageId: string, userId: string) => Promise<void>;
   readonly advanceClock: (ms: number) => void;
   readonly hosted: () => readonly { docId: string; epoch: number; headSeq: number }[];
@@ -77,6 +80,11 @@ export const createInternalServer = (opts: { secret: string; maxBodyBytes: numbe
           const result = await opts.handlers.forward({ ...p.data, update: new Uint8Array(Buffer.from(p.data.update, 'base64')) });
           return send(200, result);
         }
+        if (req.url === '/internal/command') {
+          const p = commandRequestSchema.safeParse(raw);
+          if (!p.success) return send(400, { error: 'bad request' });
+          return send(200, await opts.handlers.command(p.data.docId, p.data.userId, p.data.command));
+        }
         if (req.url === '/internal/revoke') {
           const p = revokeSchema.safeParse(raw);
           if (!p.success) return send(400, { error: 'bad request' });
@@ -98,6 +106,7 @@ export const createInternalServer = (opts: { secret: string; maxBodyBytes: numbe
 
 export type InternalClient = {
   readonly forward: (addr: string, input: SubmitInput) => Promise<SubmitResult>;
+  readonly command: (addr: string, docId: string, userId: string, command: Command) => Promise<CommandResult>;
   readonly revoke: (addr: string, pageId: string, userId: string) => Promise<void>;
   readonly advanceClock: (addr: string, ms: number) => Promise<void>;
   readonly hosted: (addr: string) => Promise<unknown>;
@@ -117,6 +126,7 @@ export const createInternalClient = (opts: { secret: string; timeoutMs: number; 
   return {
     forward: async (addr, input) =>
       resultSchema.parse(await call(addr, '/internal/forward', 'POST', { ...input, update: Buffer.from(input.update).toString('base64') })),
+    command: async (addr, docId, userId, command) => commandResultSchema.parse(await call(addr, '/internal/command', 'POST', { docId, userId, command }, opts.slowTimeoutMs)),
     revoke: async (addr, pageId, userId) => void (await call(addr, '/internal/revoke', 'POST', { pageId, userId }, opts.slowTimeoutMs)),
     advanceClock: async (addr, ms) => void (await call(addr, '/internal/clock', 'POST', { advanceMs: ms }, opts.slowTimeoutMs)),
     hosted: (addr) => call(addr, '/internal/hosted', 'GET'),

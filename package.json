@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "test:unit": "vitest run --project unit",
     "test:int": "vitest run --project int && pnpm check:leftovers",
-    "test:adv": "vitest run --project adv --passWithNoTests && pnpm check:leftovers",
+    "test:adv": "vitest run --project adv --no-file-parallelism --passWithNoTests && pnpm check:leftovers",
     "build": "pnpm -r --if-present build",
     "check:forbidden-deps": "tsx scripts/check-forbidden-deps.ts",
     "check:leftovers": "tsx scripts/check-leftovers.ts",

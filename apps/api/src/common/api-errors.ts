@@ -15,6 +15,7 @@ const DESCRIPTIONS: Readonly<Record<number, string>> = {
   415: 'Unsupported content type',
   429: 'Rate limited (see Retry-After)',
   500: 'Unexpected server error',
+  503: 'The document is changing owner: retry shortly',
 };
 
 /** Declares the shared error body for every failure status on a route, as the assignment requires for OpenAPI. */

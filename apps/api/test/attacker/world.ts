@@ -33,6 +33,7 @@ export const makeCrowd = async (
   const first = await createPeer({ urls, token: world.owner.token, docId: world.pageId, firstUrl: 0, ...opts.peerOptions });
   await waitForConnected(first);
   first.editBlock((d) => appendBlock(d, block('b1', opts.text ?? 'start ')));
+  first.clearUndo();
   const peers = [first];
   for (let i = 1; i < n; i++) peers.push(await createPeer({ urls, token: (users[i] as TestUser).token, docId: world.pageId, firstUrl: i, ...opts.peerOptions }));
   return { world, users, peers, urls };

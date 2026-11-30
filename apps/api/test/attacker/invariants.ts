@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
 import * as Y from 'yjs';
+import { resolveAnchor } from '@docs/shared/anchors/anchors';
 import { FRAGMENT } from '@docs/shared/doc/schema';
+import { hasSuggestion } from '@docs/shared/suggestions/decide';
 import { waitFor } from '@docs/testkit/wait';
 import { expect } from 'vitest';
 import type { Peer } from './peer';
@@ -61,6 +63,17 @@ export const assertInvariants = async (pool: Pool, docId: string, peers: readonl
   for (const r of log) {
     const owner = [...events].reverse().find((e) => e.start_seq <= r.seq);
     expect(r.lease_epoch, `row ${r.seq} written under epoch ${r.lease_epoch}, lease history says ${owner?.epoch}`).toBe(owner?.epoch ?? r.lease_epoch);
+  }
+
+  // Suggestions: a decided one has left nothing behind in the text.
+  const decided = await pool.query<{ id: string; state: string }>("SELECT id, state FROM suggestions WHERE doc_id = $1 AND state <> 'open'", [docId]);
+  for (const sg of decided.rows) expect(hasSuggestion(replay.getXmlFragment(FRAGMENT), sg.id), `${sg.state} suggestion ${sg.id} still marks the text`).toBe(false);
+
+  // Threads: open or resolved only while the anchored text exists, detached only when it does not.
+  const threads = await pool.query<{ id: string; state: string; anchor_start: Buffer; anchor_end: Buffer }>('SELECT id, state, anchor_start, anchor_end FROM comment_threads WHERE doc_id = $1', [docId]);
+  for (const t of threads.rows) {
+    const alive = resolveAnchor(replay, { start: new Uint8Array(t.anchor_start), end: new Uint8Array(t.anchor_end) }) !== undefined;
+    expect(alive, `thread ${t.id} is ${t.state}`).toBe(t.state !== 'detached');
   }
 
   // Nothing is left half-way.

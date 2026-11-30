@@ -13,6 +13,8 @@ import { fail, type Outcome } from '../../../common/errors';
 import type { Limiter } from '../../limits/limiter';
 import type { HostManager } from '../../leases/domain/host-manager';
 import type { InternalClient } from './internal';
+import type { Command, CommandResult } from '@docs/shared/protocol/commands';
+import type { CommandEngine } from './command-engine';
 import type { SubmitInput, SubmitResult, WriteEngine } from './write-engine';
 
 export type SyncConfig = {
@@ -29,6 +31,7 @@ export type SyncDeps = {
   readonly clock: Clock;
   readonly manager: HostManager;
   readonly engine: WriteEngine;
+  readonly commands: CommandEngine;
   readonly limiter: Limiter;
   readonly internal: InternalClient;
   readonly config: SyncConfig;
@@ -117,7 +120,25 @@ export const createSyncService = (d: SyncDeps) => {
     return owner.kind === 'local' ? d.engine.submit(owner.host, input) : retry(d.config.pollMs);
   };
 
-  return { authorizeJoin, catchUp, epochOf, read, submit, submitForwarded };
+  /** Runs a document command on whichever copy owns the document. */
+  const runCommand = async (userId: string, docId: string, command: Command): Promise<CommandResult> => {
+    const owner = await d.manager.acquireOrLocate(docId);
+    if (owner.kind === 'local') return d.commands.execute(owner.host, userId, command);
+    if (owner.kind === 'unavailable' || !owner.addr) return { ok: false, code: 'NOT_FOUND', message: 'Page not found' };
+    try {
+      return await d.internal.command(owner.addr, docId, userId, command);
+    } catch {
+      return { ok: false, code: 'LEASE_LOST', message: 'The document is changing owner; try again' };
+    }
+  };
+
+  /** A command forwarded from another copy: only if this copy really owns the document. */
+  const runForwardedCommand = async (userId: string, docId: string, command: Command): Promise<CommandResult> => {
+    const owner = await d.manager.acquireOrLocate(docId);
+    return owner.kind === 'local' ? d.commands.execute(owner.host, userId, command) : { ok: false, code: 'LEASE_LOST', message: 'The document is changing owner; try again' };
+  };
+
+  return { runCommand, runForwardedCommand, authorizeJoin, catchUp, epochOf, read, submit, submitForwarded };
 };
 
 export type SyncService = ReturnType<typeof createSyncService>;
