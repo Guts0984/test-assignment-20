@@ -11,6 +11,8 @@ import type { NewSuggestion, Rejection, Sender } from './types';
 
 export type SuggestionInfo = {
   readonly author: string;
+  /** True if its marks name different authors (which no honest client produces). */
+  readonly mixed: boolean;
   /** Text currently carrying a suggested-deletion mark for this suggestion. */
   readonly deletedText: string;
 };
@@ -20,9 +22,10 @@ const asObj = (v: Json | undefined): { sid?: string; author?: string } =>
 
 /** Every suggestion id present in the document, with its author. */
 export const collectSuggestions = (nodes: readonly NodeModel[]): ReadonlyMap<string, SuggestionInfo> => {
-  const out = new Map<string, { author: string; deletedText: string }>();
-  const touch = (sid: string, author: string): { author: string; deletedText: string } => {
-    const cur = out.get(sid) ?? { author, deletedText: '' };
+  const out = new Map<string, { author: string; mixed: boolean; deletedText: string }>();
+  const touch = (sid: string, author: string): { author: string; mixed: boolean; deletedText: string } => {
+    const cur = out.get(sid) ?? { author, mixed: false, deletedText: '' };
+    cur.mixed ||= cur.author !== author;
     out.set(sid, cur);
     return cur;
   };
@@ -52,6 +55,7 @@ const bad = (code: Rejection['code'], message: string) => err<Rejection>({ code,
 /**
  * Suggestion rules, enforced for every editor:
  *  - a suggestion id that did not exist before must be authored by the sender (no forged authorship);
+ *  - the author of an existing suggestion never changes, whoever edits its text or marks;
  *  - under the direct-edit ban, the document without pending suggested insertions must not change,
  *    and other people's suggested deletions must keep exactly the text they cover.
  */
@@ -66,7 +70,9 @@ export const checkSuggestionRules = (
   const created: NewSuggestion[] = [];
 
   for (const [sid, info] of after) {
-    if (before.suggestions.has(sid)) continue;
+    const known = before.suggestions.get(sid);
+    if (info.mixed || (known && known.author !== info.author)) return bad('SUGGESTION_AUTHOR_FORGED', 'The author of a suggestion cannot be changed');
+    if (known) continue;
     if (info.author !== sender.userId) {
       return bad('SUGGESTION_AUTHOR_FORGED', 'A new suggestion must be authored by the sender');
     }

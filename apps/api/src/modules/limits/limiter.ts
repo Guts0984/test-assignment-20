@@ -1,9 +1,11 @@
 import type { Redis } from 'ioredis';
-import { FAILURE_COUNTER_LUA, TOKEN_BUCKET_LUA, type Decision, type LocalBucket, type Rule } from './token-bucket';
+import { RELEASE_ATTEMPT_LUA, RESERVE_ATTEMPT_LUA, TOKEN_BUCKET_LUA, type Decision, type LocalBucket, type Rule } from './token-bucket';
 
+/** Attempts that count unless they succeed. One is reserved BEFORE the password is checked, so parallel guesses cannot all slip under the limit. */
 export type FailureCounter = {
-  readonly count: (key: string) => Promise<{ count: number; ttlMs: number }>;
-  readonly record: (key: string, windowMs: number) => Promise<number>;
+  readonly reserve: (key: string, limit: number, windowMs: number) => Promise<Decision>;
+  /** Gives one reservation back (the attempt was never judged). */
+  readonly release: (key: string) => Promise<void>;
   readonly clear: (key: string) => Promise<void>;
 };
 
@@ -60,33 +62,27 @@ export const createLimiter = (d: LimiterDeps): Limiter => {
     }
   };
 
+  /** Undoing a count happens in both places: the attempt may have been counted in either. */
+  const undo = async (local: () => void, redis: () => Promise<unknown>): Promise<void> => {
+    local();
+    try {
+      await withTimeout(redis(), d.opTimeoutMs);
+    } catch {
+      // nothing to undo in Redis if it is unreachable; the key expires by itself
+    }
+  };
+
   const failures: FailureCounter = {
-    count: async (key) => {
+    reserve: async (key, limit, windowMs) => {
       try {
-        const [count, ttl] = await withTimeout(
-          Promise.all([d.redis.get(k(key)), d.redis.pttl(k(key))]),
-          d.opTimeoutMs,
-        );
-        return { count: Number(count ?? 0), ttlMs: Math.max(0, ttl) };
+        const [allowed, ttl] = (await withTimeout(d.redis.eval(RESERVE_ATTEMPT_LUA, 1, k(key), String(limit), String(windowMs)), d.opTimeoutMs)) as [number, number];
+        return { allowed: allowed === 1, retryAfterMs: Math.max(0, ttl) };
       } catch (e) {
-        return fallback(e, () => d.local.count(key));
+        return fallback(e, () => d.local.reserve(key, limit, windowMs));
       }
     },
-    record: async (key, windowMs) => {
-      try {
-        return Number(await withTimeout(d.redis.eval(FAILURE_COUNTER_LUA, 1, k(key), String(windowMs)), d.opTimeoutMs));
-      } catch (e) {
-        return fallback(e, () => d.local.record(key, windowMs));
-      }
-    },
-    clear: async (key) => {
-      d.local.clear(key);
-      try {
-        await withTimeout(d.redis.del(k(key)), d.opTimeoutMs);
-      } catch {
-        // nothing to clear in Redis if it is unreachable; the local counter is already gone
-      }
-    },
+    release: (key) => undo(() => d.local.release(key), () => d.redis.eval(RELEASE_ATTEMPT_LUA, 1, k(key))),
+    clear: (key) => undo(() => d.local.clear(key), () => d.redis.del(k(key))),
   };
 
   return { consume, failures };

@@ -1,7 +1,7 @@
 import { createCompactionHandler } from './compaction/compaction.job';
 import { createEmailDigestHandler } from './email-digest/email-digest.job';
 import { createExportHandler } from './export/export.job';
-import { createInvitationEmailHandler, createPasswordResetEmailHandler } from './mail-links/mail-links.job';
+import { createInvitationEmailHandler, createPasswordResetEmailHandler, createVerifyEmailHandler } from './mail-links/mail-links.job';
 import { createCommentNotifyHandler, createMentionHandler, createSuggestionDecidedHandler } from './notify/notify.job';
 import { createSearchIndexHandler } from './search-index/search-index.job';
 import { createTrashPurgeHandler } from './trash-purge/trash-purge.job';
@@ -19,6 +19,7 @@ export const createRegistry = (d: Deps): Readonly<Record<string, Handler>> => ({
   'email-digest': createEmailDigestHandler(d),
   'trash-purge': createTrashPurgeHandler(d),
   'password-reset-email': createPasswordResetEmailHandler(d),
+  'verify-email': createVerifyEmailHandler(d),
   'invitation-email': createInvitationEmailHandler(d),
   export: createExportHandler(d),
 });

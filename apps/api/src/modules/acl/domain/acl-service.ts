@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { fromPg, withTransaction } from '@docs/db/queryable';
 import { setAccess } from '@docs/db/sql/acl';
+import { lockTeamOfPage, teamRole } from '@docs/db/sql/teams';
 import type { ShareRole } from '@docs/shared/access/roles';
 import { ok } from '@docs/shared/result/result';
 import type { Clock } from '../../../common/clock';
@@ -38,12 +39,12 @@ export const createAclService = (d: AclDeps) => {
 
   const change = async (user: AuthUser, pageId: string, targetId: string, role: ShareRole | null): Promise<Outcome<{ aclVersion: number }>> => {
     const result = await withTransaction(d.pool, async (tx): Promise<Outcome<{ aclVersion: number }>> => {
+      await lockTeamOfPage(tx, pageId); // a share must not cross a removal from the team
       const r = await requirePage(tx, pageId, user, 'owner');
       if (!r.ok) return r;
       if (targetId === r.value.row.owner_id) return fail('FORBIDDEN', 'The owner always has full access');
       if (role !== null) {
-        const member = await tx.query('SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2', [r.value.row.team_id, targetId]);
-        if (member.rowCount === 0) return fail('SHARE_TARGET_NOT_MEMBER', 'Pages can only be shared with members of the team', { details: [{ field: 'userId', code: 'SHARE_TARGET_NOT_MEMBER', message: 'This person is not in the team' }] });
+        if (!(await teamRole(tx, r.value.row.team_id, targetId))) return fail('SHARE_TARGET_NOT_MEMBER', 'Pages can only be shared with members of the team', { details: [{ field: 'userId', code: 'SHARE_TARGET_NOT_MEMBER', message: 'This person is not in the team' }] });
       }
       const aclVersion = await setAccess(tx, { pageId, userId: targetId, role, grantedBy: user.id, now: d.clock.now() });
       return ok({ aclVersion });

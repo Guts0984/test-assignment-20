@@ -55,3 +55,4 @@ body { min-height: 100dvh; }
 .doc-editor .remote-caret { position: relative; border-left: 2px solid var(--caret); margin-left: -1px; margin-right: -1px; }
 .doc-editor .remote-caret > span { position: absolute; top: -1.35em; left: -2px; font-size: 0.7rem; line-height: 1.2; padding: 0 4px; border-radius: 3px 3px 3px 0; color: #fff; background: var(--caret); white-space: nowrap; pointer-events: none; }
 .doc-editor .remote-selection { background: color-mix(in srgb, var(--caret) 25%, transparent); }
+.doc-editor .ProseMirror .section-readonly { cursor: not-allowed; user-select: text; opacity: 0.85; }

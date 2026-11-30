@@ -34,14 +34,14 @@ describe('rejection filler', () => {
     expect((s as unknown as { store: { pendingStructs: unknown } }).store.pendingStructs).not.toBeNull();
   });
 
-  it('with it, independent edits apply and edits anchored in the rejected text become nothing', () => {
+  it('with it, later edits apply where they were made, even next to the rejected text', () => {
     const base = server();
     const { first, independent, dependent } = twoEdits(base);
     const s = cloneDoc(base);
     Y.applyUpdate(s, fillerFor(first));
     Y.applyUpdate(s, independent);
     Y.applyUpdate(s, dependent);
-    expect(text(s)).toBe('alpha|beta ok');
+    expect(text(s)).toBe('alpha!|beta ok');
     expect((s as unknown as { store: { pendingStructs: unknown } }).store.pendingStructs).toBeNull();
   });
 

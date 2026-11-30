@@ -29,35 +29,7 @@ const expectError = (res: { status: number; body: unknown }, status: number, cod
   expect(parsed.data?.error.code).toBe(code);
 };
 
-describe('registration', () => {
-  it('creates an account, returns a session and sets a hardened refresh cookie', async () => {
-    const c = anon();
-    const email = `new-${randomUUID().slice(0, 8)}@example.test`;
-    const res = await c.post<Session>('/api/auth/register', { email: email.toUpperCase(), password: PASSWORD, name: ' Ann ' });
-    expect(res.status).toBe(201);
-    expect(res.body.user).toMatchObject({ email, name: 'Ann', isServiceAdmin: false });
-    const cookie = res.setCookie.find((x) => x.startsWith('refresh='));
-    expect(cookie).toMatch(/HttpOnly/i);
-    expect(cookie).toMatch(/SameSite=Strict/i);
-    expect(cookie).toMatch(/Path=\/api\/auth/);
-    const me = await c.as(res.body.accessToken).get<{ email: string }>('/api/me');
-    expect([me.status, me.body.email]).toEqual([200, email]);
-  });
-
-  it('refuses a duplicate email with a field error, even in a different case', async () => {
-    const u = await registerUser(api.baseUrl);
-    const res = await anon().post('/api/auth/register', { email: u.email.toUpperCase(), password: PASSWORD, name: 'Dup' });
-    expectError(res, 409, 'EMAIL_TAKEN');
-    expect((res.body as { error: { details: { field: string }[] } }).error.details[0]?.field).toBe('email');
-  });
-
-  it('of 10 parallel registrations of one email exactly one wins', async () => {
-    const email = `race-${randomUUID().slice(0, 8)}@example.test`;
-    const results = await Promise.all(Array.from({ length: 10 }, () => anon().post('/api/auth/register', { email, password: PASSWORD, name: 'Racer' })));
-    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
-    expect(results.filter((r) => r.status === 409)).toHaveLength(9);
-  });
-
+describe('registration (the rest is in registration.int.spec.ts)', () => {
   it('rejects bad input with field details, and extra or privileged fields (mass assignment)', async () => {
     const base = { email: 'ok@example.test', password: PASSWORD, name: 'Ok' };
     for (const bad of [
@@ -73,12 +45,6 @@ describe('registration', () => {
       expectError(await anon().post('/api/auth/register', bad), 400, 'VALIDATION_FAILED');
     }
     expectError(await anon().post('/api/auth/register', null, { rawBody: 'null' }), 400, 'MALFORMED_BODY'); // not an object
-  });
-
-  it('turns an allow-listed email into a service admin and nobody else', async () => {
-    const admin = await registerUser(api.baseUrl, { email: 'admin@example.test' });
-    const res = await admin.client.get<{ isServiceAdmin: boolean }>('/api/me');
-    expect(res.body.isServiceAdmin).toBe(true);
   });
 });
 
@@ -164,10 +130,22 @@ describe('access tokens', () => {
 
 describe('refresh and logout', () => {
   const session = async () => {
+    const u = await registerUser(api.baseUrl, { name: 'S' });
+    return { c: u.client, token: u.token, refresh: u.client.cookies.get('refresh') ?? '' };
+  };
+  const present = (token: string) => {
     const c = anon();
-    const email = `s-${randomUUID().slice(0, 8)}@example.test`;
-    const reg = await c.post<Session>('/api/auth/register', { email, password: PASSWORD, name: 'S' });
-    return { c, token: reg.body.accessToken, refresh: c.cookies.get('refresh') ?? '' };
+    c.cookies.set('refresh', token);
+    return c.post<Session>('/api/auth/refresh').then((res) => ({ res, next: c.cookies.get('refresh') ?? '' }));
+  };
+  const graceMs = () => api.core.env.REFRESH_REUSE_GRACE_SEC * 1000;
+  const after = async (ms: number, run: () => Promise<void>): Promise<void> => {
+    api.core.offsetClock?.advance(ms);
+    try {
+      await run();
+    } finally {
+      api.core.offsetClock?.advance(-ms);
+    }
   };
 
   it('rotates the refresh token on every use', async () => {
@@ -178,27 +156,51 @@ describe('refresh and logout', () => {
     expect((await s.c.as(r.body.accessToken).get('/api/me')).status).toBe(200);
   });
 
-  it('reusing an old refresh token ends the whole session: the newest token and access token die too', async () => {
+  it('two tabs refreshing at once both stay signed in: every parallel call gets its own working token', async () => {
     const s = await session();
-    const second = await s.c.post<Session>('/api/auth/refresh');
-    const attacker = anon();
-    attacker.cookies.set('refresh', s.refresh);
-    expectError(await attacker.post('/api/auth/refresh'), 401, 'REFRESH_REUSED');
-    expectError(await s.c.post('/api/auth/refresh'), 401, 'TOKEN_INVALID'); // the legitimate holder is logged out as well
-    expect((await anon().get('/api/me', { token: second.body.accessToken })).status).toBe(401);
+    const results = await Promise.all(Array.from({ length: 8 }, () => present(s.refresh)));
+    expect(results.map((r) => r.res.status)).toEqual(Array.from({ length: 8 }, () => 200));
+    expect(new Set(results.map((r) => r.next)).size).toBe(8);
+    for (const r of results) {
+      expect((await anon().get('/api/me', { token: r.res.body.accessToken })).status).toBe(200);
+      expect((await present(r.next)).res.status).toBe(200);
+    }
   });
 
-  it('parallel refreshes with one token: exactly one wins, the rest see reuse', async () => {
+  it('reusing an old refresh token after the grace ends the whole session: the newest token and access token die too', async () => {
     const s = await session();
-    const results = await Promise.all(
-      Array.from({ length: 8 }, () => {
-        const c = anon();
-        c.cookies.set('refresh', s.refresh);
-        return c.post('/api/auth/refresh');
-      }),
-    );
-    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
-    expect(results.filter((r) => r.status === 401).every((r) => ['REFRESH_REUSED', 'TOKEN_INVALID'].includes((r.body as { error: { code: string } }).error.code))).toBe(true);
+    const second = await s.c.post<Session>('/api/auth/refresh');
+    await after(graceMs() + 1, async () => {
+      expectError((await present(s.refresh)).res, 401, 'REFRESH_REUSED');
+      expectError(await s.c.post('/api/auth/refresh'), 401, 'TOKEN_INVALID'); // the legitimate holder is logged out as well
+      expect((await anon().get('/api/me', { token: second.body.accessToken })).status).toBe(401);
+    });
+  });
+
+  it('the grace counts from the first use and is not extended by using it', async () => {
+    const s = await session();
+    expect((await present(s.refresh)).res.status).toBe(200);
+    await after(graceMs() - 1000, async () => expect((await present(s.refresh)).res.status).toBe(200));
+    await after(graceMs() + 1, async () => expectError((await present(s.refresh)).res, 401, 'REFRESH_REUSED'));
+  });
+
+  it('the grace never brings an ended session back: not after logout, not after detected reuse', async () => {
+    const s = await session();
+    const used = await present(s.refresh);
+    expect((await s.c.post('/api/auth/logout')).status).toBe(204);
+    expectError((await present(s.refresh)).res, 401, 'TOKEN_INVALID');
+    expectError((await present(used.next)).res, 401, 'TOKEN_INVALID');
+    expect((await anon().get('/api/me', { token: used.res.body.accessToken })).status).toBe(401);
+  });
+
+  it('a refresh racing a logout never leaves a usable session behind', async () => {
+    for (let i = 0; i < ctx.stressIterations * 3; i++) {
+      const s = await session();
+      const [r] = await Promise.all([present(s.refresh), anon().post('/api/auth/logout', undefined, { token: s.token })]);
+      if (r.res.status !== 200) continue;
+      expect((await anon().get('/api/me', { token: r.res.body.accessToken })).status).toBe(401);
+      expectError((await present(r.next)).res, 401, 'TOKEN_INVALID');
+    }
   });
 
   it('rejects a missing, forged or expired refresh token', async () => {

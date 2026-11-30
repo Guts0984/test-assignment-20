@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { idSchema } from '@docs/shared/schemas/common';
 import { acceptInvitationSchema, createTeamSchema, inviteSchema } from '@docs/shared/schemas/team';
 import { ApiErrors } from '../../common/api-errors';
@@ -37,6 +37,14 @@ export class TeamsController {
   @ApiErrors(401, 404)
   async members(@CurrentUser() user: AuthUser, @Param('teamId', zod(idSchema)) teamId: string) {
     return unwrap(await this.teams.members(user, teamId));
+  }
+
+  @Delete('teams/:teamId/members/:userId')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  @ApiErrors(401, 403, 404)
+  async removeMember(@CurrentUser() user: AuthUser, @Param('teamId', zod(idSchema)) teamId: string, @Param('userId', zod(idSchema)) userId: string): Promise<void> {
+    unwrap(await this.teams.removeMember(user, teamId, userId));
   }
 
   @Post('teams/:teamId/invitations')

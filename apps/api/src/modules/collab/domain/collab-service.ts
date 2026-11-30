@@ -23,7 +23,7 @@ import { requirePage } from '../../pages/domain/pages-service';
 import type { Hub } from '../../sync/domain/hub';
 import type { SyncService } from '../../sync/domain/sync-service';
 
-export type CollabDeps = { readonly pool: Pool; readonly clock: Clock; readonly sync: SyncService; readonly hub: Hub };
+export type CollabDeps = { readonly pool: Pool; readonly clock: Clock; readonly sync: SyncService; readonly hub: Hub; readonly mentionDelayMs: number };
 
 const b64 = (b: Uint8Array): string => Buffer.from(b).toString('base64');
 const unb64 = (s: string): Uint8Array => new Uint8Array(Buffer.from(s, 'base64'));
@@ -115,6 +115,15 @@ export const createCollabService = (d: CollabDeps) => {
     return rows.rows.map((r) => r.id);
   };
 
+  /** Like a mention in the text, a mention in a comment is only told about after the delay, if it is still there. Replies are told at once. */
+  const queueMentions = async (tx: Queryable, p: { pageId: string; threadId: string; commentId: string; mentioned: readonly string[]; authorId: string; now: Date }): Promise<void> => {
+    if (p.mentioned.length === 0) return;
+    await enqueueOutbox(tx, {
+      kind: 'comment-notify', dedupeKey: `mention:${p.commentId}`, payload: { docId: p.pageId, threadId: p.threadId, commentId: p.commentId, kind: 'mention', recipients: p.mentioned, authorId: p.authorId },
+      runAfter: new Date(p.now.getTime() + d.mentionDelayMs), now: p.now,
+    });
+  };
+
   const createThread = async (user: AuthUser, pageId: string, input: { anchor: { start: string; end: string }; quote: string; body: string }) => {
     const access = await requirePage(q, pageId, user, 'commenter');
     if (!access.ok) return access;
@@ -128,7 +137,7 @@ export const createCollabService = (d: CollabDeps) => {
       await insertThread(tx, { id: threadId, docId: pageId, anchorStart: anchor.start, anchorEnd: anchor.end, quote: input.quote, createdBy: user.id, now });
       await insertComment(tx, { id: commentId, threadId, authorId: user.id, body: input.body, now });
       const mentioned = (await mentionable(tx, pageId, input.body)).filter((u) => u !== user.id);
-      if (mentioned.length > 0) await enqueueOutbox(tx, { kind: 'comment-notify', dedupeKey: `mention:${commentId}`, payload: { docId: pageId, threadId, commentId, kind: 'mention', recipients: mentioned, authorId: user.id }, runAfter: now, now });
+      await queueMentions(tx, { pageId, threadId, commentId, mentioned, authorId: user.id, now });
     });
     d.hub.threadsChanged(pageId);
     const view = (await listThreadsWithComments(q, pageId)).find((t) => t.id === threadId);
@@ -147,8 +156,9 @@ export const createCollabService = (d: CollabDeps) => {
       const before = await tx.query<{ author_id: string }>('SELECT DISTINCT author_id FROM comments WHERE thread_id = $1 AND id <> $2', [threadId, commentId]);
       const participants = [...new Set([thread.createdBy, ...before.rows.map((r) => r.author_id)])].filter((u) => u !== user.id);
       const mentioned = (await mentionable(tx, pageId, body)).filter((u) => u !== user.id);
-      if (participants.length + mentioned.length > 0) {
-        await enqueueOutbox(tx, { kind: 'comment-notify', dedupeKey: `reply:${commentId}`, payload: { docId: pageId, threadId, commentId, kind: 'reply', recipients: participants, mentioned, authorId: user.id }, runAfter: now, now });
+      await queueMentions(tx, { pageId, threadId, commentId, mentioned, authorId: user.id, now });
+      if (participants.length > 0) {
+        await enqueueOutbox(tx, { kind: 'comment-notify', dedupeKey: `reply:${commentId}`, payload: { docId: pageId, threadId, commentId, kind: 'reply', recipients: participants, authorId: user.id }, runAfter: now, now });
       }
     });
     d.hub.threadsChanged(pageId);

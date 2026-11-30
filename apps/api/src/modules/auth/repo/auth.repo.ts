@@ -8,7 +8,8 @@ export type RefreshRow = {
   family_id: string;
   expires_at: Date;
   used_at: Date | null;
-  revoked_at: Date | null;
+  /** True once any token of the family was revoked: a token issued by a refresh that raced the revocation counts too. */
+  family_revoked: boolean;
 };
 
 export const findUserByEmail = async (q: Queryable, email: string): Promise<UserRow | undefined> =>
@@ -17,14 +18,34 @@ export const findUserByEmail = async (q: Queryable, email: string): Promise<User
 export const findUserById = async (q: Queryable, id: string): Promise<UserRow | undefined> =>
   (await q.query<UserRow>('SELECT id, email, name, password_hash, is_service_admin FROM users WHERE id = $1', [id])).rows[0];
 
+/** False if the address already has an account. */
 export const insertUser = async (
   q: Queryable,
   u: { id: string; email: string; name: string; passwordHash: string; isServiceAdmin: boolean; now: Date },
+): Promise<boolean> =>
+  (
+    await q.query('INSERT INTO users (id, email, name, password_hash, is_service_admin, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (email) DO NOTHING', [
+      u.id, u.email, u.name, u.passwordHash, u.isServiceAdmin, u.now,
+    ])
+  ).rowCount === 1;
+
+export const insertPendingRegistration = async (
+  q: Queryable,
+  p: { email: string; name: string; passwordHash: string; tokenHash: string; expiresAt: Date; now: Date },
 ): Promise<void> => {
-  await q.query('INSERT INTO users (id, email, name, password_hash, is_service_admin, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [
-    u.id, u.email, u.name, u.passwordHash, u.isServiceAdmin, u.now,
+  await q.query('INSERT INTO pending_registrations (email, name, password_hash, token_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [
+    p.email, p.name, p.passwordHash, p.tokenHash, p.expiresAt, p.now,
   ]);
 };
+
+/** Takes the registration out of the waiting list: of parallel callers exactly one gets the row. */
+export const takePendingRegistration = async (q: Queryable, tokenHash: string, now: Date) =>
+  (
+    await q.query<{ email: string; name: string; password_hash: string }>(
+      'DELETE FROM pending_registrations WHERE token_hash = $1 AND expires_at > $2 RETURNING email, name, password_hash',
+      [tokenHash, now],
+    )
+  ).rows[0];
 
 /** The user behind an access token, only while its session family has not been revoked. */
 export const loadSessionUser = async (q: Queryable, userId: string, familyId: string): Promise<UserRow | undefined> =>
@@ -47,14 +68,15 @@ export const insertRefreshToken = async (
   ]);
 };
 
-/** Locks the presented token's row so two parallel refreshes are serialised. */
-export const lockRefreshByHash = async (q: Queryable, tokenHash: string): Promise<RefreshRow | undefined> =>
-  (
-    await q.query<RefreshRow>(
-      'SELECT id, user_id, family_id, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE',
-      [tokenHash],
-    )
+/** Locks the presented token's row so two parallel refreshes are serialised. The family is read after the lock is held. */
+export const lockRefreshByHash = async (q: Queryable, tokenHash: string): Promise<RefreshRow | undefined> => {
+  const row = (
+    await q.query<Omit<RefreshRow, 'family_revoked'>>('SELECT id, user_id, family_id, expires_at, used_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE', [tokenHash])
   ).rows[0];
+  if (!row) return undefined;
+  const revoked = await q.query('SELECT 1 FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NOT NULL LIMIT 1', [row.family_id]);
+  return { ...row, family_revoked: revoked.rowCount > 0 };
+};
 
 export const markRefreshUsed = async (q: Queryable, id: string, now: Date): Promise<void> => {
   await q.query('UPDATE refresh_tokens SET used_at = $2 WHERE id = $1', [id, now]);

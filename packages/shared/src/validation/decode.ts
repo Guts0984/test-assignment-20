@@ -15,18 +15,18 @@ export const checkEncoding = (
   maxBytes: number,
   maxStructs: number,
 ): Result<null, Rejection> => {
-  if (update.byteLength > maxBytes) return bad('UPDATE_TOO_LARGE', `Update is larger than ${maxBytes} bytes`);
   let decoded: ReturnType<typeof Y.decodeUpdate>;
   try {
     decoded = Y.decodeUpdate(update);
   } catch {
     return bad('INVALID_UPDATE', 'Update is not a valid Yjs update');
   }
-  if (decoded.structs.length > maxStructs) return bad('INVALID_UPDATE', 'Update contains too many structures');
   for (const s of decoded.structs) {
     if (!sender.allowedClientIds.has(s.id.client)) {
       return bad('CLIENT_ID_FORBIDDEN', 'Update contains content written under a client id not registered to the sender');
     }
   }
+  if (update.byteLength > maxBytes) return bad('UPDATE_TOO_LARGE', `Update is larger than ${maxBytes} bytes`);
+  if (decoded.structs.length > maxStructs) return bad('UPDATE_TOO_LARGE', 'Update contains too many structures');
   return ok(null);
 };

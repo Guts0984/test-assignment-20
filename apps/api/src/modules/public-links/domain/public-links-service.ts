@@ -2,13 +2,13 @@ import type { Pool } from 'pg';
 import { fromPg } from '@docs/db/queryable';
 import { loadDocState } from '@docs/db/sql/doc-state';
 import { FRAGMENT } from '@docs/shared/doc/schema';
-import { readBlocks } from '@docs/shared/doc/model';
 import { ok } from '@docs/shared/result/result';
 import type { Clock } from '../../../common/clock';
 import { fail, type Outcome } from '../../../common/errors';
 import type { AuthUser } from '../../../common/request';
 import { newOpaqueToken, sha256Hex } from '../../auth/domain/tokens';
 import { requirePage } from '../../pages/domain/pages-service';
+import { publicView } from './public-view';
 
 export type PublicLinksDeps = { readonly pool: Pool; readonly clock: Clock };
 
@@ -45,7 +45,7 @@ export const createPublicLinksService = (d: PublicLinksDeps) => {
     ).rows[0];
     if (!row) return fail('NOT_FOUND', 'This link is invalid or has been turned off');
     const { doc } = await loadDocState(q, row.page_id);
-    return ok({ title: row.title, content: [...readBlocks(doc.getXmlFragment(FRAGMENT))] });
+    return ok({ title: row.title, content: [...publicView(doc.getXmlFragment(FRAGMENT))] });
   };
 
   return { create, revokeAll, read };

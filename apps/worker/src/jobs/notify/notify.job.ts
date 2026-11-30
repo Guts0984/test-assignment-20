@@ -4,6 +4,7 @@ import { loadDocState } from '@docs/db/sql/doc-state';
 import { enqueueOutbox } from '@docs/db/sql/outbox';
 import { insertNotification, type NotificationKind } from '@docs/db/sql/notifications';
 import { fragmentOf } from '@docs/shared/doc/build';
+import { parseCommentMentions } from '@docs/shared/mentions/parse';
 import { mentionsOfFragment } from '@docs/shared/mentions/from-model';
 import { DONE, type Deps, type Handler } from '../types';
 
@@ -48,10 +49,14 @@ export const createCommentNotifyHandler = (d: Deps): Handler => async (job) => {
     ...p.mentioned.map((id) => ({ id, kind: 'mention' as const })),
     ...(p.kind === 'mention' ? p.recipients.map((id) => ({ id, kind: 'mention' as const })) : p.recipients.map((id) => ({ id, kind: 'reply' as const }))),
   ];
+  // read now, not when the job was queued: the comment may have gone or no longer name the person
+  const body = (await d.q.query<{ body: string }>('SELECT c.body FROM comments c JOIN comment_threads t ON t.id = c.thread_id WHERE c.id = $1 AND t.id = $2 AND t.doc_id = $3', [p.commentId, p.threadId, p.docId])).rows[0]?.body;
+  const named = body === undefined ? [] : parseCommentMentions(body);
   const seen = new Set<string>();
   for (const t of targets) {
     if (seen.has(t.id) || t.id === p.authorId) continue;
     seen.add(t.id);
+    if (t.kind === 'mention' && !named.includes(t.id)) continue;
     if (!(await mayRead(d, p.docId, t.id))) continue;
     const created = await insertNotification(d.q, {
       recipientId: t.id, docId: p.docId, kind: t.kind, ...(t.kind === 'mention' ? { mentionId: `comment:${p.commentId}` } : {}),

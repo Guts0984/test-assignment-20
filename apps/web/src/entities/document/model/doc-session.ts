@@ -1,9 +1,13 @@
-import * as Y from 'yjs';
+import type { ZodType } from 'zod';
 import type { Role } from '@docs/shared/access/roles';
-import { EVENTS, type Peer } from '@docs/shared/protocol/events';
+import { EVENTS, broadcastSchema, headSchema, leftSchema, presenceBroadcastSchema, revokedSchema as docEventSchema, type Peer } from '@docs/shared/protocol/events';
 import { createSyncEngine, type SyncEngine } from '@docs/shared/sync-client/engine';
-import type { CatchUp, JoinResult, SaveState, SendResult, Store, Transport } from '@docs/shared/sync-client/types';
+import type { SaveState, Store, Transport } from '@docs/shared/sync-client/types';
+import { publicEnv } from '@/shared/config';
 import type { SocketManager } from '@/shared/socket';
+import { newId } from '@/shared/lib';
+import { orderedStore, settledWithin } from './ordered-store';
+import { isFinalRefusal, joinReplySchema, syncReplySchema, updateReplySchema } from './wire';
 
 export type DocStatus = 'loading' | 'ready' | 'revoked' | 'denied';
 
@@ -25,12 +29,9 @@ export type DocView = {
   readonly epochSeen: number;
 };
 
-type Wire<T> = T & { ok?: boolean; code?: string };
-type JoinWire = Wire<{ yjsClientId: number; role: Role; directEditBanned: boolean; headSeq: number; epoch: number; state?: ArrayBuffer | Uint8Array; updates: { seq: number; update: ArrayBuffer | Uint8Array }[] }>;
-type SyncWire = Wire<{ headSeq: number; state?: ArrayBuffer | Uint8Array; updates: { seq: number; update: ArrayBuffer | Uint8Array }[] }>;
-type AckWire = { ok?: boolean; code?: string; status?: string; seq?: number; duplicate?: boolean; message?: string; retryAfterMs?: number };
-
-const bytes = (b: ArrayBuffer | Uint8Array): Uint8Array => (b instanceof Uint8Array ? b : new Uint8Array(b));
+export const INITIAL_VIEW: DocView = {
+  status: 'loading', loaded: false, saveState: 'offline', rejectedCount: 0, outboxSize: 0, canEditOffline: false, role: undefined, directEditBanned: false, peers: [], generation: 0, epochSeen: 0,
+};
 
 export type DocSessionDeps = {
   readonly docId: string;
@@ -41,73 +42,85 @@ export type DocSessionDeps = {
   readonly onThreads: () => void;
 };
 
+const REJOIN_MS = 600;
+/** How long a page that is being left keeps sending what was typed last. */
+const LINGER_MS = 3000;
+
 /**
  * One open document: the shared sync engine bound to the shared socket. Everything the UI needs about
  * the session (save state, role, peers) is derived from server acknowledgements and join results.
  */
 export const createDocSession = (d: DocSessionDeps) => {
-  let view: DocView = { status: 'loading', loaded: false, saveState: 'offline', rejectedCount: 0, outboxSize: 0, canEditOffline: false, role: undefined, directEditBanned: false, peers: [], generation: 0, epochSeen: 0 };
+  let view = INITIAL_VIEW;
+  let stopped = false;
+  let rejoin: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const set = (patch: Partial<DocView>): void => {
     view = { ...view, ...patch };
     listeners.forEach((l) => l());
   };
+  const store = orderedStore(d.store);
   const peers = new Map<string, Peer>();
   const publishPeers = (): void => set({ peers: [...peers.values()] });
+  const ask = async <T>(event: string, payload: unknown, schema: ZodType<T>): Promise<T> => schema.parse(await d.socket.ask(event, payload));
 
   const transport: Transport = {
-    join: async (lastSeq): Promise<JoinResult> => {
-      const r = await d.socket.ask<JoinWire>(EVENTS.join, { docId: d.docId, tabId: d.tabId, lastSeq });
-      if (r.ok === false) {
-        set({ status: r.code === 'ACCESS_REVOKED' ? 'revoked' : 'denied' });
-        return { ok: false, code: r.code ?? 'ERROR' };
+    join: async (lastSeq, yjsClientId) => {
+      const r = await ask(EVENTS.join, { docId: d.docId, tabId: d.tabId, lastSeq, yjsClientId: yjsClientId ?? null }, joinReplySchema);
+      if (!r.ok) return { ok: false, code: r.code };
+      peers.clear();
+      r.peers.forEach((p) => peers.set(p.socketId, p));
+      set({ role: r.role, directEditBanned: r.directEditBanned, epochSeen: Math.max(view.epochSeen, r.epoch), peers: [...peers.values()] });
+      return { ok: true, yjsClientId: r.yjsClientId, role: r.role, directEditBanned: r.directEditBanned, headSeq: r.headSeq, ...(r.state ? { state: r.state } : {}), updates: r.updates };
+    },
+    send: async (e) => {
+      const r = await ask(EVENTS.update, { docId: d.docId, clientUpdateId: e.clientUpdateId, update: e.update, abandoned: e.abandoned }, updateReplySchema);
+      if ('ok' in r) {
+        if (!stopped) join(); // the server does not know this connection for this document any more: join again, then the update is resent
+        throw new Error(`refused: ${r.code}`);
       }
-      set({ role: r.role, directEditBanned: r.directEditBanned, epochSeen: Math.max(view.epochSeen, r.epoch) });
-      return {
-        ok: true, yjsClientId: r.yjsClientId, role: r.role, directEditBanned: r.directEditBanned, headSeq: r.headSeq,
-        ...(r.state ? { state: bytes(r.state) } : {}),
-        updates: r.updates.map((u) => ({ seq: u.seq, update: bytes(u.update) })),
-      };
+      return r;
     },
-    send: async (e): Promise<SendResult> => {
-      const r = await d.socket.ask<AckWire>(EVENTS.update, { docId: d.docId, clientUpdateId: e.clientUpdateId, update: e.update }, 5000);
-      if (r.ok === false) throw new Error(`refused: ${r.code}`);
-      if (r.status === 'acked') return { status: 'acked', seq: r.seq ?? 0, duplicate: r.duplicate ?? false };
-      if (r.status === 'rejected') return { status: 'rejected', code: r.code ?? 'REJECTED', message: r.message ?? '' };
-      return { status: 'retry', code: r.code ?? 'RETRY', retryAfterMs: r.retryAfterMs ?? 200 };
-    },
-    catchUp: async (fromSeq): Promise<CatchUp> => {
-      const r = await d.socket.ask<SyncWire>(EVENTS.sync, { docId: d.docId, fromSeq });
-      if (r.ok === false) return { ok: false, code: r.code ?? 'ERROR' };
-      return { ok: true, headSeq: r.headSeq, ...(r.state ? { state: bytes(r.state) } : {}), updates: r.updates.map((u) => ({ seq: u.seq, update: bytes(u.update) })) };
+    catchUp: async (fromSeq) => {
+      const r = await ask(EVENTS.sync, { docId: d.docId, fromSeq }, syncReplySchema);
+      return r.ok ? { ok: true, headSeq: r.headSeq, ...(r.state ? { state: r.state } : {}), updates: r.updates } : { ok: false, code: r.code };
     },
   };
 
-  const refresh = (): void => set({ saveState: engine.saveState(), rejectedCount: engine.rejected().length, outboxSize: engine.outbox().length, canEditOffline: engine.clientId() !== undefined });
+  const refresh = (): void =>
+    set({ saveState: engine.saveState(), rejectedCount: engine.rejected().length, outboxSize: engine.outbox().length, canEditOffline: engine.clientId() !== undefined });
   const engine: SyncEngine = createSyncEngine(
     {
-      transport, store: d.store, newId: () => crypto.randomUUID(), batchMs: 30, retryMs: 250,
+      transport, store, newId, batchMs: 30, retryMs: 250, maxUpdateBytes: publicEnv.NEXT_PUBLIC_MAX_UPDATE_BYTES,
       timers: { after: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); }, now: () => Date.now() },
     },
-    { onReplaced: () => set({ generation: view.generation + 1 }), onChange: refresh },
+    { onReplaced: () => set({ generation: view.generation + 1 }), onChange: refresh, onNeedsJoin: () => !stopped && join() },
   );
 
   const join = (): void => {
+    clearTimeout(rejoin);
     void engine.connected().then(
       (r) => {
+        if (stopped) return;
         // "ready" only once the join result has been applied: the editor must start from the server's document and author id
         if (r.ok) set({ status: 'ready' });
-        else if (view.status === 'loading') set({ status: 'denied' });
+        else if (isFinalRefusal(r.code)) {
+          engine.disconnected();
+          set({ status: view.status === 'loading' ? 'denied' : 'revoked', peers: [] });
+        } else rejoin = setTimeout(join, REJOIN_MS);
         refresh();
       },
-      () => undefined, // a failed join request already dropped the connection; the next connect joins again
+      () => undefined, // a join that was never answered already dropped the connection; the next connect joins again
     );
   };
 
   const offs: (() => void)[] = [];
-  const mine = <T extends { docId: string }>(fn: (m: T) => void) => (m: T): void => {
-    if (m.docId === d.docId) fn(m);
-  };
+  /** Subscribes to one event of this document; anything malformed or about another document is ignored. */
+  const on = <T extends { docId: string }>(event: string, schema: ZodType<T>, fn: (m: T) => void): (() => void) =>
+    d.socket.on(event, (raw) => {
+      const m = schema.safeParse(raw);
+      if (m.success && m.data.docId === d.docId) fn(m.data);
+    });
 
   return {
     engine,
@@ -116,50 +129,59 @@ export const createDocSession = (d: DocSessionDeps) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    start: async (): Promise<Y.Doc> => {
-      const doc = await engine.start();
+    start: async (): Promise<void> => {
+      await engine.start();
+      if (stopped) return;
       offs.push(
         d.socket.onConnect(join),
         d.socket.onDisconnect(() => {
+          clearTimeout(rejoin);
           engine.disconnected();
           peers.clear();
           publishPeers();
           refresh();
         }),
-        d.socket.on(EVENTS.broadcast, mine((m: { docId: string; seq: number; update: ArrayBuffer | Uint8Array; epoch: number }) => {
+        on(EVENTS.broadcast, broadcastSchema, (m) => {
           set({ epochSeen: Math.max(view.epochSeen, m.epoch) });
-          engine.onBroadcast({ seq: m.seq, update: bytes(m.update) });
-        })),
-        d.socket.on(EVENTS.head, mine((m: { docId: string; seq: number }) => engine.onHead(m.seq))),
-        d.socket.on(EVENTS.revoked, mine(() => set({ status: 'revoked' }))),
-        d.socket.on(EVENTS.leaseChanged, mine((m: { docId: string; epoch: number }) => set({ epochSeen: Math.max(view.epochSeen, m.epoch) }))),
-        d.socket.on(EVENTS.threads, mine(() => d.onThreads())),
-        d.socket.on(EVENTS.peers, mine((m: { docId: string; peers: Peer[] }) => {
-          peers.clear();
-          m.peers.forEach((p) => peers.set(p.socketId, p));
-          publishPeers();
-        })),
-        d.socket.on(EVENTS.presence, mine((m: { docId: string; peer: Peer }) => {
+          engine.onBroadcast({ seq: m.seq, update: m.update });
+        }),
+        on(EVENTS.head, headSchema, (m) => engine.onHead(m.seq)),
+        // access changed: joining again either brings the new role or the refusal that ends this session
+        on(EVENTS.revoked, docEventSchema, () => {
+          engine.disconnected();
+          refresh();
+          join();
+        }),
+        on(EVENTS.threads, docEventSchema, () => d.onThreads()),
+        on(EVENTS.presence, presenceBroadcastSchema, (m) => {
           peers.set(m.peer.socketId, m.peer);
           publishPeers();
-        })),
-        d.socket.on(EVENTS.left, mine((m: { docId: string; socketId: string }) => {
+        }),
+        on(EVENTS.left, leftSchema, (m) => {
           peers.delete(m.socketId);
           publishPeers();
-        })),
+        }),
       );
       set({ loaded: true });
       if (d.socket.connected()) join();
       refresh();
-      return doc;
     },
     socketId: (): string | undefined => d.socket.id(),
     sendCursor: (cursor: { anchor: string; head: string } | null): void => d.socket.emit(EVENTS.presence, { docId: d.docId, cursor }),
-    stop: (): void => {
-      engine.flush();
-      engine.stop();
+    /** Leaves the document: what was typed last is still sent (for a moment), and everything local is on disk when the promise resolves. */
+    stop: async (): Promise<void> => {
+      stopped = true;
+      clearTimeout(rejoin);
       offs.forEach((f) => f());
+      engine.flush();
+      await settledWithin(LINGER_MS, () => engine.saveState() !== 'unsaved' || !d.socket.connected(), (fn) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      });
+      engine.disconnected();
+      engine.stop();
       d.socket.emit(EVENTS.leave, { docId: d.docId });
+      await store.close();
     },
   };
 };

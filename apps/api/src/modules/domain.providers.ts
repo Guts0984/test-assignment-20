@@ -25,7 +25,7 @@ export const domainProviders = (core: Core, revocation: RevocationPort = noopRev
     { provide: TOKENS.NOTIFICATIONS, useValue: createNotificationsService({ pool, clock }) },
     { provide: TOKENS.ADMIN, useValue: createAdminService({ pool, clock, liveWithinMs: env.LEASE_TTL_MS * 2 }) },
     { provide: TOKENS.REVOCATION, useValue: revocation },
-    { provide: TOKENS.TEAMS, useValue: createTeamsService({ pool, clock, limiter, invitesPerHour: env.LIMIT_INVITES_PER_HOUR, invitationTtlDays: env.INVITATION_TTL_DAYS }) },
+    { provide: TOKENS.TEAMS, useValue: createTeamsService({ pool, clock, limiter, revocation, invitesPerHour: env.LIMIT_INVITES_PER_HOUR, invitesPerRecipientPerDay: env.LIMIT_INVITES_PER_RECIPIENT_PER_DAY, teamsPerDay: env.LIMIT_TEAMS_PER_DAY, invitationTtlDays: env.INVITATION_TTL_DAYS }) },
     { provide: TOKENS.PAGES, useValue: createPagesService({ pool, clock, config: { trashRetentionDays: env.TRASH_RETENTION_DAYS } }) },
     { provide: TOKENS.ACL, useValue: createAclService({ pool, clock, revocation }) },
     { provide: TOKENS.PUBLIC_LINKS, useValue: createPublicLinksService({ pool, clock }) },

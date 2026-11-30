@@ -1,9 +1,11 @@
 import { Redis } from 'ioredis';
-import pg from 'pg';
+import type pg from 'pg';
+import { createPool } from '@docs/db/pool';
 import type { ApiEnv } from '../config/env.schema';
 
 /** Connections are lazy: building the app (for OpenAPI export, for example) never needs a database. */
-export const createPgPool = (env: Pick<ApiEnv, 'DATABASE_URL' | 'PG_POOL_MAX'>): pg.Pool => new pg.Pool({ connectionString: env.DATABASE_URL, max: env.PG_POOL_MAX });
+export const createPgPool = (env: Pick<ApiEnv, 'DATABASE_URL' | 'PG_POOL_MAX' | 'PG_IDLE_TX_TIMEOUT_MS'>): pg.Pool =>
+  createPool({ connectionString: env.DATABASE_URL, max: env.PG_POOL_MAX, idleTxTimeoutMs: env.PG_IDLE_TX_TIMEOUT_MS });
 
 /**
  * Commands fail fast while Redis is unreachable (no offline queue), so the limiter can fall back

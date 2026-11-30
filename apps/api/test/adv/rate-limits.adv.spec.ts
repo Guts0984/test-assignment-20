@@ -103,6 +103,24 @@ describe('lockout abuse', () => {
     expect((await login(client(apiA, ip(44)), victim.email, PASSWORD)).status).toBe(200); // or from a new one
   });
 
+  it('20 wrong passwords released at once, through two copies, get exactly the allowed number of tries', async () => {
+    const victim = await registerUser(apiA.baseUrl, { ip: ip(53) });
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => login(client(i % 2 ? apiA : apiB, ip(54)), victim.email)));
+    expect(results.filter((r) => r.status === 401)).toHaveLength(3); // not the 10 the per-IP limit lets through
+    expect(results.filter((r) => r.status === 429)).toHaveLength(17);
+    expect((await login(client(apiA, ip(53)), victim.email, PASSWORD)).status).toBe(200); // the victim notices nothing
+  });
+
+  it('the same holds without Redis, in one process', async () => {
+    const degraded = await startApi(ctx, { ...STRICT_LIMITS, REDIS_URL: 'redis://127.0.0.1:1' }, undefined, { connectRedis: false });
+    try {
+      const results = await Promise.all(Array.from({ length: 20 }, () => login(client(degraded, ip(55)), 'nobody@example.test')));
+      expect(results.filter((r) => r.status === 401)).toHaveLength(3);
+    } finally {
+      await degraded.close();
+    }
+  });
+
   it('a locked address can still use other accounts', async () => {
     const [v, own] = await Promise.all([registerUser(apiA.baseUrl, { ip: ip(45) }), registerUser(apiA.baseUrl, { ip: ip(46) })]);
     const a = client(apiA, ip(47));
@@ -164,7 +182,7 @@ describe('required limits', () => {
     const a = client(apiA, ip(70));
     const mk = () => a.post('/api/auth/register', { email: `r-${randomUUID().slice(0, 8)}@example.test`, password: PASSWORD, name: 'R' });
     const results = await Promise.all(Array.from({ length: 6 }, mk));
-    expect(results.filter((r) => r.status === 201)).toHaveLength(3);
+    expect(results.filter((r) => r.status === 202)).toHaveLength(3);
     const denied = results.find((r) => r.status === 429);
     expect(Number(denied?.headers['retry-after'])).toBeGreaterThan(0);
     expect((await registerUser(apiA.baseUrl, { ip: ip(71) })).id).toBeTruthy();
@@ -189,6 +207,42 @@ describe('required limits', () => {
     const results = await Promise.all(Array.from({ length: 6 }, () => a.post('/api/auth/password-reset', { email: 'ghost@example.test' })));
     expect(results.filter((r) => r.status === 202)).toHaveLength(3);
     expect(results.filter((r) => r.status === 429)).toHaveLength(3);
+  });
+});
+
+describe('limits per recipient and per user', () => {
+  it('one address is invited a bounded number of times a day, whoever invites; one user creates a bounded number of teams', async () => {
+    const strict = await startApi(ctx, { ...STRICT_LIMITS, LIMIT_REGISTER_PER_HOUR: '100', LIMIT_INVITES_PER_HOUR: '100', LIMIT_INVITES_PER_RECIPIENT_PER_DAY: '2', LIMIT_TEAMS_PER_DAY: '3' });
+    try {
+      const target = `target-${randomUUID().slice(0, 8)}@example.test`;
+      const invited = [];
+      for (let i = 0; i < 3; i++) {
+        const owner = await registerUser(strict.baseUrl, { ip: ip(90 + i) });
+        const team = await owner.client.post<{ id: string }>('/api/teams', { name: 'T' });
+        invited.push((await owner.client.post(`/api/teams/${team.body.id}/invitations`, { email: target })).status);
+      }
+      expect(invited).toEqual([201, 201, 429]);
+      const u = await registerUser(strict.baseUrl, { ip: ip(93) });
+      const teams = await Promise.all(Array.from({ length: 5 }, () => u.client.post('/api/teams', { name: 'T' })));
+      expect(statuses(teams).sort()).toEqual([201, 201, 201, 429, 429]);
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('confirmation and reset mails to one address are capped, and the answers do not show it', async () => {
+    const strict = await startApi(ctx, { ...STRICT_LIMITS, LIMIT_REGISTER_PER_HOUR: '100', IP_LIMIT_PASSWORD_RESET_PER_HOUR: '100', LIMIT_MAILS_PER_RECIPIENT_PER_HOUR: '2' });
+    try {
+      const u = await registerUser(strict.baseUrl, { ip: ip(94) });
+      const c = client(strict, ip(94));
+      const email = `spam-${randomUUID().slice(0, 8)}@example.test`;
+      const [reg, reset] = [await Promise.all([1, 2, 3, 4].map(() => c.post('/api/auth/register', { email, password: PASSWORD, name: 'R' }))), await Promise.all([1, 2, 3, 4].map(() => c.post('/api/auth/password-reset', { email: u.email })))];
+      expect(statuses([...reg, ...reset])).toEqual(Array.from({ length: 8 }, () => 202));
+      const queued = await strict.core.pool.query("SELECT count(*) FILTER (WHERE kind = 'verify-email' AND payload->>'email' = $1)::int AS v, count(*) FILTER (WHERE kind = 'password-reset-email' AND payload->>'userId' = $2)::int AS r FROM outbox", [email, u.id]);
+      expect(queued.rows[0]).toEqual({ v: 2, r: 2 });
+    } finally {
+      await strict.close();
+    }
   });
 });
 

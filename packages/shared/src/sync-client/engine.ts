@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { newDoc } from '../doc/build';
-import { fillerFor } from '../validation/filler';
+import { clockRanges, placeholderOf } from '../validation/filler';
 import type { OutboxEntry, Persisted, SaveState, Store, Timers, Transport } from './types';
 
 export type EngineDeps = {
@@ -11,6 +11,8 @@ export type EngineDeps = {
   /** Local edits within this window are merged into one update before they are sent. */
   readonly batchMs: number;
   readonly retryMs: number;
+  /** An edit larger than this is never sent: the server is only told to skip it. */
+  readonly maxUpdateBytes: number;
 };
 
 const REMOTE = 'sync-remote';
@@ -20,6 +22,8 @@ export type EngineEvents = {
   /** The local document object was replaced (after a rejection); the editor must rebind to it. */
   readonly onReplaced: (doc: Y.Doc) => void;
   readonly onChange: () => void;
+  /** This tab needs a new author id: join again (the engine is told the result through `connected()`). */
+  readonly onNeedsJoin: () => void;
 };
 
 /**
@@ -49,6 +53,15 @@ export const createSyncEngine = (d: EngineDeps, events: EngineEvents) => {
     await d.store.save(p);
   };
 
+  /**
+   * Yjs replaces a document's client id by a random one whenever a non-local update advances it (rebuilding from our own
+   * unsent edits does). Edits under an id the server did not assign are refused, so ours is put back every time.
+   */
+  const apply = (target: Y.Doc, update: Uint8Array, origin: string): void => {
+    Y.applyUpdate(target, update, origin);
+    if (target === doc && yjsClientId !== undefined && target.clientID !== yjsClientId) target.clientID = yjsClientId;
+  };
+
   const attach = (target: Y.Doc): void => {
     target.on('update', (update: Uint8Array, origin: unknown) => {
       if (target !== doc || origin === REMOTE || origin === RESTORE) return;
@@ -76,19 +89,37 @@ export const createSyncEngine = (d: EngineDeps, events: EngineEvents) => {
   /** Rebuilds the local document from confirmed state + the edits still waiting, dropping what the server refused. */
   const rebuild = (): void => {
     const next = newDoc();
-    Y.applyUpdate(next, Y.encodeStateAsUpdate(base), RESTORE);
-    if (yjsClientId !== undefined) next.clientID = yjsClientId;
-    for (const e of outbox) Y.applyUpdate(next, e.update, RESTORE);
     doc = next;
+    apply(next, Y.encodeStateAsUpdate(base), RESTORE);
+    for (const e of outbox) apply(next, e.update, RESTORE);
+    if (yjsClientId !== undefined) next.clientID = yjsClientId;
     attach(next);
     events.onReplaced(next);
   };
 
-  const onRejected = (entry: OutboxEntry, code: string, message: string): void => {
-    outbox = outbox.filter((e) => e.clientUpdateId !== entry.clientUpdateId);
-    rejected = [...rejected, { ...entry, state: 'rejected', code, message }];
-    // The server stored a placeholder for the refused clocks; apply the same one so later edits integrate here too.
-    Y.applyUpdate(base, fillerFor(entry.update), REMOTE);
+  const refuse = (e: OutboxEntry, code: string, message: string): void => {
+    outbox = outbox.filter((o) => o.clientUpdateId !== e.clientUpdateId);
+    rejected = [...rejected, { ...e, state: 'rejected', code, message }];
+  };
+
+  const onRejected = (entry: OutboxEntry, code: string, message: string, placeholder: boolean): void => {
+    // whatever was typed and not yet written to the outbox belongs to the document that is about to be replaced
+    cancelBatch?.();
+    flushBatch();
+    refuse(entry, code, message);
+    if (placeholder) {
+      // The server closed the gap with an empty placeholder; apply the same one so later edits integrate here too.
+      Y.applyUpdate(base, placeholderOf(entry.update, d.maxUpdateBytes), REMOTE);
+    } else {
+      // The refused clocks stay open on the server, so nothing more can follow under this author id: the edits that
+      // already do are refused with it, and this tab continues under a new id.
+      const gone = new Set(clockRanges(entry.update).map((r) => r.client));
+      for (const e of outbox) {
+        if (clockRanges(e.update).some((r) => gone.has(r.client))) refuse(e, 'DEPENDS_ON_REJECTED', 'It continued an edit that was not accepted');
+      }
+      yjsClientId = undefined;
+      events.onNeedsJoin();
+    }
     rebuild();
   };
 
@@ -99,15 +130,16 @@ export const createSyncEngine = (d: EngineDeps, events: EngineEvents) => {
     inFlight = true;
     let failed = false;
     setEntry(next.clientUpdateId, { state: 'sent' });
+    const abandoned = next.update.byteLength > d.maxUpdateBytes;
     void d.transport
-      .send({ clientUpdateId: next.clientUpdateId, update: next.update })
+      .send({ clientUpdateId: next.clientUpdateId, update: abandoned ? placeholderOf(next.update, d.maxUpdateBytes) : next.update, abandoned })
       .then(
         async (res) => {
           if (res.status === 'acked') {
             Y.applyUpdate(base, next.update, REMOTE);
             outbox = outbox.filter((e) => e.clientUpdateId !== next.clientUpdateId);
           } else if (res.status === 'rejected') {
-            onRejected(next, res.code, res.message);
+            onRejected(next, res.code, res.message, res.placeholder);
           } else {
             setEntry(next.clientUpdateId, { state: 'pending' });
             cancelRetry?.();
@@ -132,7 +164,7 @@ export const createSyncEngine = (d: EngineDeps, events: EngineEvents) => {
 
   const applyRemote = (update: Uint8Array): void => {
     Y.applyUpdate(base, update, REMOTE);
-    Y.applyUpdate(doc, update, REMOTE);
+    apply(doc, update, REMOTE);
   };
 
   const drain = (): void => {
@@ -180,10 +212,10 @@ export const createSyncEngine = (d: EngineDeps, events: EngineEvents) => {
     /** The socket is up: join, catch up, then resend everything unconfirmed. */
     connected: async (): Promise<{ ok: true } | { ok: false; code: string }> => {
       if (!started) throw new Error('call start() first');
-      const j = await d.transport.join(lastSeq);
+      const j = await d.transport.join(lastSeq, yjsClientId);
       if (!j.ok) return j;
       yjsClientId = j.yjsClientId;
-      if (doc.clientID !== j.yjsClientId && outbox.length === 0 && Y.getState(doc.store, doc.clientID) === 0) doc.clientID = j.yjsClientId;
+      doc.clientID = j.yjsClientId;
       if (j.state) {
         applyRemote(j.state);
         lastSeq = Math.max(lastSeq, j.headSeq);
@@ -230,6 +262,12 @@ export const createSyncEngine = (d: EngineDeps, events: EngineEvents) => {
     saveState: (): SaveState => (!connected ? 'offline' : outbox.length > 0 || batch.length > 0 ? 'unsaved' : 'saved'),
     outbox: (): readonly OutboxEntry[] => outbox,
     rejected: (): readonly OutboxEntry[] => rejected,
+    /** The person has read the notice. */
+    dismissRejected: (): void => {
+      rejected = [];
+      void persist();
+      events.onChange();
+    },
     lastSeq: (): number => lastSeq,
     clientId: (): number | undefined => yjsClientId,
     stop: (): void => {

@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import type { Role } from '../../access/roles';
 import { newDoc } from '../../doc/build';
-import { clockRanges, makeFiller } from '../../validation/filler';
+import { fillerFor } from '../../validation/filler';
 import { validateUpdate } from '../../validation/validate-update';
 import type { CatchUp, JoinResult, SendResult, Store, Persisted, Timers, Transport } from '../types';
 
@@ -16,6 +16,7 @@ export const createFakeServer = () => {
   const protections = new Map<string, Set<string>>();
   let nextClientId = 100;
   let banned = false;
+  let revoked = false;
 
   const commit = (update: Uint8Array, clientUpdateId: string): number => {
     const seq = log.length + 1;
@@ -26,29 +27,34 @@ export const createFakeServer = () => {
   };
 
   const transportFor = (userId: string, onBroadcast: Member['onBroadcast'], reachable: () => boolean): Transport => {
-    const join = async (lastSeq: number): Promise<JoinResult> => {
+    const join = async (lastSeq: number, known: number | undefined): Promise<JoinResult> => {
       if (!reachable()) throw new Error('offline');
       const m = members.get(userId) ?? { userId, role: 'editor' as Role, clientIds: new Set<number>(), onBroadcast };
-      if (m.clientIds.size === 0) m.clientIds.add(nextClientId++);
+      const id = known !== undefined && m.clientIds.has(known) ? known : nextClientId++;
+      m.clientIds.add(id);
       members.set(userId, { ...m, onBroadcast });
-      const id = [...m.clientIds][0] as number;
       const tail = log.filter((l) => l.seq > lastSeq);
       return { ok: true, yjsClientId: id, role: m.role, directEditBanned: banned, headSeq: log.length, updates: tail };
     };
-    const send = async (e: { clientUpdateId: string; update: Uint8Array }): Promise<SendResult> => {
+    const send = async (e: { clientUpdateId: string; update: Uint8Array; abandoned: boolean }): Promise<SendResult> => {
       if (!reachable()) throw new Error('offline');
       const known = seen.get(e.clientUpdateId);
       if (known !== undefined) return { status: 'acked', seq: known, duplicate: true };
       const m = members.get(userId);
       if (!m) throw new Error('not joined');
+      if (revoked) return { status: 'rejected', code: 'ACCESS_REVOKED', message: 'no access', placeholder: false };
+      if (e.abandoned) {
+        commit(fillerFor(e.update), e.clientUpdateId);
+        return { status: 'rejected', code: 'UPDATE_TOO_LARGE', message: 'too large', placeholder: true };
+      }
       const v = validateUpdate({
         base: doc, update: e.update, sender: { userId, role: m.role, allowedClientIds: m.clientIds }, directEditBanned: banned, protections,
         maxUpdateBytes: 1_000_000, maxStructs: 100_000,
       });
       if (!v.ok) {
         if (v.error.code === 'MISSING_DEPS') return { status: 'retry', code: 'MISSING_DEPS', retryAfterMs: 10 };
-        commit(makeFiller(clockRanges(e.update)), e.clientUpdateId);
-        return { status: 'rejected', code: v.error.code, message: v.error.message };
+        commit(fillerFor(e.update), e.clientUpdateId);
+        return { status: 'rejected', code: v.error.code, message: v.error.message, placeholder: true };
       }
       if (Y.snapshotContainsUpdate(Y.snapshot(doc), e.update)) return { status: 'acked', seq: log.length, duplicate: true };
       const seq = commit(e.update, e.clientUpdateId);
@@ -71,6 +77,10 @@ export const createFakeServer = () => {
       if (m) m.role = role;
     },
     protect: (sid: string, allowed: string[] = []): void => void protections.set(sid, new Set(allowed)),
+    /** Nobody may write (the page is in the trash): refused without a placeholder. */
+    setRevoked: (v: boolean): void => {
+      revoked = v;
+    },
     setBanned: (v: boolean): void => {
       banned = v;
     },

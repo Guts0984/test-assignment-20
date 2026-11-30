@@ -8,7 +8,7 @@ import { api, failureOf, must } from '@/shared/api';
 import { messageFor } from '@/shared/lib';
 import { Banner, Button, Dialog } from '@/shared/ui';
 
-const key = (pageId: string) => ['protections', pageId] as const;
+export const protectionsKey = (pageId: string) => ['protections', pageId] as const;
 
 /** The blocks touched by the selection, by their ids. */
 const selectedBlockIds = (editor: Editor): string[] => {
@@ -28,13 +28,13 @@ export const ProtectSection = ({ editor, pageId }: { editor: Editor; pageId: str
   const [allowed, setAllowed] = useState<string[]>([]);
   const [error, setError] = useState<string>();
   const shares = useShares(pageId, true);
-  const list = useQuery({ queryKey: key(pageId), queryFn: async () => must(await api.GET('/api/pages/{id}/protections', { params: { path: { id: pageId } } })) });
+  const list = useQuery({ queryKey: protectionsKey(pageId), queryFn: async () => must(await api.GET('/api/pages/{id}/protections', { params: { path: { id: pageId } } })) });
   const editors = shares.data?.filter((s) => s.role === 'editor') ?? [];
   const run = async (fn: () => Promise<unknown>): Promise<void> => {
     setError(undefined);
     try {
       await fn();
-      await qc.invalidateQueries({ queryKey: key(pageId) });
+      await qc.invalidateQueries({ queryKey: protectionsKey(pageId) });
     } catch (e) {
       setError(messageFor(failureOf(e).code));
     }

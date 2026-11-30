@@ -25,6 +25,11 @@ const TEXT: Readonly<Partial<Record<ErrorCode, string>>> = {
   ROLE_FORBIDDEN: 'Your role does not allow that edit.',
   DIRECT_EDIT_BANNED: 'Direct edits are turned off. Use suggestions.',
   ACCESS_REVOKED: 'Your access to this page was removed.',
+  UPDATE_TOO_LARGE: 'That change is too large to save.',
+  DEPENDS_ON_REJECTED: 'It continued a change that was not accepted.',
+  INVALID_UPDATE: 'That change could not be read.',
+  INVALID_DOCUMENT_SHAPE: 'That kind of content is not supported.',
+  MENTION_TARGET_INVALID: 'That person cannot be mentioned here.',
   RESTORE_EXPIRED: 'This page can no longer be restored.',
 };
 

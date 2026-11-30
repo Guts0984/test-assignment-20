@@ -5,17 +5,25 @@ const MAX_CLIENT_ID = 2_147_483_647;
 
 /**
  * The Yjs client id the server assigns to (document, user, tab). Authorship is bound to it: an update
- * may only contain content written under ids registered to its sender. Idempotent per tab.
+ * may only contain content written under ids registered to its sender. A tab that still has its id keeps it. A tab
+ * without one (nothing local, or it had to give its id up) gets a new id; the old one stays its author's, unused: edits
+ * made under it elsewhere can never collide with new ones.
  */
 export const registerClient = async (
   q: Queryable,
-  p: { docId: string; userId: string; tabId: string; now: Date },
+  p: { docId: string; userId: string; tabId: string; known?: number | undefined; now: Date },
 ): Promise<number> => {
   const find = async (): Promise<number | undefined> =>
     (await q.query<{ yjs_client_id: number }>('SELECT yjs_client_id FROM doc_clients WHERE doc_id = $1 AND user_id = $2 AND tab_id = $3', [p.docId, p.userId, p.tabId])).rows[0]?.yjs_client_id;
+  if (p.known !== undefined) {
+    const own = await q.query('SELECT 1 FROM doc_clients WHERE yjs_client_id = $1 AND doc_id = $2 AND user_id = $3', [p.known, p.docId, p.userId]);
+    if (own.rowCount === 1) return p.known;
+  }
+  const retired = await find();
+  if (retired !== undefined) await q.query('UPDATE doc_clients SET tab_id = gen_random_uuid() WHERE yjs_client_id = $1 AND tab_id = $2', [retired, p.tabId]);
   for (let attempt = 0; attempt < 8; attempt++) {
-    const known = await find();
-    if (known !== undefined) return known;
+    const id = await find();
+    if (id !== undefined) return id;
     // No conflict target: a concurrent registration of the same tab, or a random id that is already taken, simply inserts nothing and we look again.
     await q.query(
       'INSERT INTO doc_clients (yjs_client_id, doc_id, user_id, tab_id, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING',
@@ -51,13 +59,23 @@ export type RejectedClocks = Readonly<Record<string, number>>;
 /** Records a rejected update (once) with the first clock it needed per Yjs client, so dependents can be refused. */
 export const recordRejected = async (
   q: Queryable,
-  p: { docId: string; clientId: string; clientUpdateId: string; authorId: string; code: string; clocks: RejectedClocks; now: Date },
+  p: { docId: string; clientId: string; clientUpdateId: string; authorId: string; code: string; clocks: RejectedClocks; placeholder: boolean; now: Date },
 ): Promise<void> => {
   await q.query(
     `INSERT INTO rejected_updates (doc_id, client_id, client_update_id, author_id, code, details, at)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7) ON CONFLICT (doc_id, client_id, client_update_id) DO NOTHING`,
-    [p.docId, p.clientId, p.clientUpdateId, p.authorId, p.code, JSON.stringify({ clocks: p.clocks }), p.now],
+    [p.docId, p.clientId, p.clientUpdateId, p.authorId, p.code, JSON.stringify({ clocks: p.clocks, placeholder: p.placeholder }), p.now],
   );
+};
+
+/** The answer already given to this update, if it was refused before. */
+export const findRejected = async (q: Queryable, p: { docId: string; clientId: string; clientUpdateId: string }): Promise<{ code: string; placeholder: boolean } | undefined> => {
+  const r = await q.query<{ code: string; placeholder: boolean | null }>(
+    "SELECT code, (details->>'placeholder')::boolean AS placeholder FROM rejected_updates WHERE doc_id = $1 AND client_id = $2 AND client_update_id = $3",
+    [p.docId, p.clientId, p.clientUpdateId],
+  );
+  const row = r.rows[0];
+  return row ? { code: row.code, placeholder: row.placeholder ?? false } : undefined;
 };
 
 export const loadRejectedClocks = async (q: Queryable, docId: string): Promise<Map<number, number>> => {

@@ -62,14 +62,15 @@ describe('local token bucket', () => {
     expect(bucket.size()).toBeLessThanOrEqual(1000);
   });
 
-  it('failure counters count within a window, expire after it and can be cleared', () => {
+  it('failure counters reserve within a window, can be given back, expire after it and can be cleared', () => {
     const { bucket, clock } = setup();
-    expect([1, 2, 3].map(() => bucket.record('f', 10_000))).toEqual([1, 2, 3]);
-    expect(bucket.count('f').count).toBe(3);
+    const tries = (n: number) => Array.from({ length: n }, () => bucket.reserve('f', 3, 10_000).allowed);
+    expect(tries(4)).toEqual([true, true, true, false]);
+    bucket.release('f');
+    expect(tries(2)).toEqual([true, false]);
     clock.advance(10_001);
-    expect(bucket.count('f').count).toBe(0);
-    bucket.record('f', 10_000);
+    expect(tries(4)).toEqual([true, true, true, false]);
     bucket.clear('f');
-    expect(bucket.count('f').count).toBe(0);
+    expect(tries(1)).toEqual([true]);
   });
 });

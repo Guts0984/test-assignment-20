@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', '**/generated/**', '**/next-env.d.ts'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', '**/generated/**', '**/next-env.d.ts', 'apps/web/public/sw.js'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

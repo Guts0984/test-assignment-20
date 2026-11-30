@@ -12,6 +12,7 @@ type Doc = { paths: Record<string, Record<string, Operation>> };
 
 const PUBLIC_ROUTES = new Set([
   'POST /api/auth/register',
+  'POST /api/auth/verify-email',
   'POST /api/auth/login',
   'POST /api/auth/refresh',
   'POST /api/auth/logout',
@@ -128,5 +129,22 @@ describe('hostile input never reaches a 500', () => {
       seen.push(JSON.stringify(res.body));
     }
     expect(seen.join('\n')).not.toMatch(/at .*\(.*:\d+:\d+\)|node_modules|SELECT |INSERT |prisma|pg_|postgres|ECONN|\/home\//i);
+  });
+});
+
+describe('a NUL character', () => {
+  it('is a clean VALIDATION_FAILED in every kind of input, never a 500', async () => {
+    const w = await makeWorld(api.baseUrl);
+    const c = w.owner.client;
+    for (const res of [
+      await c.post('/api/teams', { name: 'a\u0000b' }),
+      await c.post(`/api/teams/${w.teamId}/pages`, { title: 'a\u0000b' }),
+      await c.post('/api/auth/register', { email: 'n@example.test', password: 'correct-horse-battery', name: 'a\u0000b' }),
+      await c.post(`/api/pages/${w.pageId}/comments`, { anchor: { start: 'AA==', end: 'AA==' }, quote: 'q', body: 'a\u0000b' }),
+      await c.get('/api/search?q=a%00b'),
+    ]) {
+      expect(res.status, JSON.stringify(res.body)).toBe(400);
+      expect(errorResponseSchema.parse(res.body).error.code).toBe('VALIDATION_FAILED');
+    }
   });
 });

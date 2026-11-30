@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { newId } from '@/shared/lib';
 
 /** Block types that carry server-managed attributes (ids, section and suggestion markers). */
 const BLOCK_TYPES = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList', 'listItem', 'taskList', 'taskItem', 'table', 'codeBlock', 'horizontalRule'];
@@ -38,7 +39,7 @@ export const BlockMeta = Extension.create({
         state.doc.forEach((node, offset) => {
           const bid = node.attrs.bid as string | null;
           if (!bid || seen.has(bid)) {
-            fixes.push({ pos: offset, attrs: { ...node.attrs, bid: crypto.randomUUID().slice(0, 12), ...(bid ? { sid: null } : {}) } });
+            fixes.push({ pos: offset, attrs: { ...node.attrs, bid: newId().slice(0, 12), ...(bid ? { sid: null } : {}) } });
           } else {
             seen.add(bid);
           }

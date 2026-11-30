@@ -64,6 +64,7 @@ export const startStack = async (
     ...process.env,
     ...LOOSE_LIMITS,
     NODE_ENV: 'test',
+    TEST_HOOKS: '1', // the test-support routes (the mailed verification token); the clock route also needs CLOCK_MODE=controlled
     DATABASE_URL: ctx.databaseUrl,
     REDIS_URL: opts.redisUrl ?? ctx.redisUrl,
     REDIS_KEY_PREFIX: opts.redisPrefix ?? ctx.redisPrefix,

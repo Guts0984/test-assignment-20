@@ -33,7 +33,7 @@ const makeClient = async (server: ReturnType<typeof createFakeServer>, userId: s
     if (loseAcks) throw new Error('ack lost'); // the server committed, the client never heard
     return r;
   } };
-  const engine = createSyncEngine({ transport, store, timers: clock.timers, newId: randomUUID, batchMs: 5, retryMs: 10 }, { onReplaced: () => undefined, onChange: () => undefined });
+  const engine = createSyncEngine({ transport, store, timers: clock.timers, newId: randomUUID, batchMs: 5, retryMs: 10, maxUpdateBytes: 1_000_000 }, { onReplaced: () => undefined, onChange: () => undefined, onNeedsJoin: () => void holder.engine?.connected() });
   holder.engine = engine;
   await engine.start();
   await engine.connected();

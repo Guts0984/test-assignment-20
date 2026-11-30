@@ -35,7 +35,7 @@ describe('socket protocol schemas', () => {
 
   it('an ack is exactly one of acked, rejected or retry', () => {
     expect(ackSchema.safeParse({ status: 'acked', clientUpdateId: U, seq: 4, duplicate: false }).success).toBe(true);
-    expect(ackSchema.safeParse({ status: 'rejected', clientUpdateId: U, code: 'SECTION_PROTECTED', message: 'no' }).success).toBe(true);
+    expect(ackSchema.safeParse({ status: 'rejected', clientUpdateId: U, code: 'SECTION_PROTECTED', message: 'no', placeholder: true }).success).toBe(true);
     expect(ackSchema.safeParse({ status: 'acked', clientUpdateId: U }).success).toBe(false);
     expect(ackSchema.safeParse({ status: 'maybe', clientUpdateId: U }).success).toBe(false);
   });

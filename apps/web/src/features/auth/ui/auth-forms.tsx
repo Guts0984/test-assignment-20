@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form';
 import { loginSchema, passwordResetConfirmSchema, passwordResetRequestSchema, registerSchema } from '@docs/shared/schemas/auth';
 import { confirmPasswordReset, login, register as registerAccount, requestPasswordReset } from '@/entities/user';
 import { applyServerErrors } from '@/shared/lib';
+import { rememberNext, withNext } from '../model/next';
 import { Banner, Button, Field } from '@/shared/ui';
 
 type FormProps = { next?: string };
@@ -35,16 +36,17 @@ export const LoginForm = ({ next = '/' }: FormProps) => {
       <Field label="Password" type="password" autoComplete="current-password" error={errors.password?.message} {...register('password')} />
       <Button type="submit" variant="primary" busy={isSubmitting}>Sign in</Button>
       <p className="text-sm text-muted">
-        <Link className="underline" href="/register">Create an account</Link> · <Link className="underline" href="/reset-password">Forgot password?</Link>
+        <Link className="underline" href={withNext('/register', next)}>Create an account</Link> · <Link className="underline" href="/reset-password">Forgot password?</Link>
       </p>
     </form>
   );
 };
 
 export const RegisterForm = ({ next = '/' }: FormProps) => {
-  const router = useRouter();
+  const [sentTo, setSentTo] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(registerSchema), defaultValues: { name: '', email: '', password: '' } });
+  if (sentTo) return <Banner tone="ok">Check your mail: we sent a link to {sentTo}. Open it to finish creating your account.</Banner>;
   return (
     <form
       noValidate
@@ -53,7 +55,8 @@ export const RegisterForm = ({ next = '/' }: FormProps) => {
         setFormError(undefined);
         try {
           await registerAccount(v);
-          router.replace(next);
+          rememberNext(next);
+          setSentTo(v.email);
         } catch (e) {
           setFormError(applyServerErrors(setError, e, ['name', 'email', 'password']));
         }
@@ -64,7 +67,7 @@ export const RegisterForm = ({ next = '/' }: FormProps) => {
       <Field label="Email" type="email" autoComplete="email" error={errors.email?.message} {...register('email')} />
       <Field label="Password" type="password" autoComplete="new-password" hint="At least 10 characters" error={errors.password?.message} {...register('password')} />
       <Button type="submit" variant="primary" busy={isSubmitting}>Create account</Button>
-      <p className="text-sm text-muted">Already have an account? <Link className="underline" href="/login">Sign in</Link></p>
+      <p className="text-sm text-muted">Already have an account? <Link className="underline" href={withNext('/login', next)}>Sign in</Link></p>
     </form>
   );
 };

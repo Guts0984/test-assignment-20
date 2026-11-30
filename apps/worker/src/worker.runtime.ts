@@ -1,6 +1,7 @@
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
-import pg from 'pg';
+import type pg from 'pg';
+import { createPool } from '@docs/db/pool';
 import { fromPg } from '@docs/db/queryable';
 import { startNotifyListener, type CommitListener } from '@docs/db/notify-listener';
 import { createOffsetClock, systemClock, type Clock } from '@docs/shared/clock/clock';
@@ -35,7 +36,7 @@ export const buildDeps = (env: WorkerEnv, pool: pg.Pool, clock: Clock): Deps => 
  * never queued twice, and after Redis loses everything the same rows are simply claimed again and re-queued.
  */
 export const createWorkerRuntime = (env: WorkerEnv): WorkerRuntime => {
-  const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: env.PG_POOL_MAX });
+  const pool = createPool({ connectionString: env.DATABASE_URL, max: env.PG_POOL_MAX, idleTxTimeoutMs: env.WORKER_PG_IDLE_TX_TIMEOUT_MS });
   const offset = env.CLOCK_MODE === 'controlled' ? createOffsetClock() : undefined;
   const deps = buildDeps(env, pool, offset ?? systemClock);
   const registry = createRegistry(deps);

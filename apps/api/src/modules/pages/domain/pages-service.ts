@@ -4,6 +4,7 @@ import { fromPg, withTransaction, type Queryable } from '@docs/db/queryable';
 import { enqueueOutbox } from '@docs/db/sql/outbox';
 import { loadDocState } from '@docs/db/sql/doc-state';
 import { movePage } from '@docs/db/sql/pages';
+import { lockTeam, lockTeamOfPage } from '@docs/db/sql/teams';
 import { atLeast, type Role } from '@docs/shared/access/roles';
 import { FRAGMENT } from '@docs/shared/doc/schema';
 import { readBlocks } from '@docs/shared/doc/model';
@@ -64,9 +65,10 @@ export const createPagesService = (d: PagesDeps) => {
   const q = fromPg(d.pool);
 
   const create = async (user: AuthUser, teamId: string, input: CreatePage): Promise<Outcome<Page>> => {
-    if (!(await repo.isTeamMember(q, teamId, user.id))) return fail('NOT_FOUND', 'Team not found');
     const parentId = input.parentId ?? null;
     return withTransaction(d.pool, async (tx): Promise<Outcome<Page>> => {
+      await lockTeam(tx, teamId); // nor may a page appear for someone who is being removed, or under a page being trashed
+      if (!(await repo.isTeamMember(tx, teamId, user.id))) return fail('NOT_FOUND', 'Team not found');
       const now = d.clock.now();
       if (parentId) {
         const parent = await requirePage(tx, parentId, user, 'editor');
@@ -107,6 +109,7 @@ export const createPagesService = (d: PagesDeps) => {
 
   const move = async (user: AuthUser, pageId: string, input: { parentId: string | null; position: number }): Promise<Outcome<Page>> =>
     withTransaction(d.pool, async (tx): Promise<Outcome<Page>> => {
+      await lockTeamOfPage(tx, pageId);
       const r = await requirePage(tx, pageId, user, 'owner');
       if (!r.ok) return r;
       if (input.parentId) {
@@ -125,14 +128,16 @@ export const createPagesService = (d: PagesDeps) => {
 
   const trash = async (user: AuthUser, pageId: string): Promise<Outcome<null>> =>
     withTransaction(d.pool, async (tx): Promise<Outcome<null>> => {
+      await lockTeamOfPage(tx, pageId);
       const r = await requirePage(tx, pageId, user, 'owner');
       if (!r.ok) return r;
-      await repo.trashSubtree(tx, pageId, d.clock.now());
+      await repo.trashSubtree(tx, r.value.row, d.clock.now());
       return ok(null);
     });
 
   const restore = async (user: AuthUser, pageId: string): Promise<Outcome<Page>> =>
     withTransaction(d.pool, async (tx): Promise<Outcome<Page>> => {
+      await lockTeamOfPage(tx, pageId);
       const r = await requirePage(tx, pageId, user, 'owner', { allowTrashed: true });
       if (!r.ok) return r;
       const { row } = r.value;
