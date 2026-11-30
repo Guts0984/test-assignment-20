@@ -4,5 +4,6 @@ packages:
   - infra/db
 allowBuilds:
   '@prisma/engines': true
+  '@scarf/scarf': false
   esbuild: true
   prisma: true

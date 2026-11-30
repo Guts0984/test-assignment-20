@@ -3,6 +3,15 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "typecheck": "tsc -p tsconfig.json" },
-  "dependencies": { "@docs/shared": "workspace:*", "zod": "^4" }
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "client:gen": "pnpm --filter @docs/api openapi:export ../web/src/shared/api/generated/openapi.json && openapi-typescript src/shared/api/generated/openapi.json -o src/shared/api/generated/schema.d.ts"
+  },
+  "dependencies": {
+    "@docs/shared": "workspace:*",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7"
+  }
 }

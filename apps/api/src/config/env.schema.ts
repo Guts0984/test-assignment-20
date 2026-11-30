@@ -2,23 +2,46 @@ import { z } from 'zod';
 import { IP_LIMIT_VARS, REQUIRED_LIMIT_VARS } from '@docs/shared/limits/limit-names';
 
 const posInt = z.coerce.number().int().positive();
+const flag = (fallback: '0' | '1') => z.enum(['0', '1']).default(fallback).transform((v) => v === '1');
+const splitCsv = (s: string): string[] =>
+  s
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x !== '');
+const csv = (fallback: string) => z.string().default(fallback).transform(splitCsv);
 
-const limitShape = Object.fromEntries(
-  [...REQUIRED_LIMIT_VARS, ...IP_LIMIT_VARS].map((name) => [name, posInt]),
-) as Record<(typeof REQUIRED_LIMIT_VARS)[number] | (typeof IP_LIMIT_VARS)[number], typeof posInt>;
+const limitShape = Object.fromEntries([...REQUIRED_LIMIT_VARS, ...IP_LIMIT_VARS].map((name) => [name, posInt])) as Record<
+  (typeof REQUIRED_LIMIT_VARS)[number] | (typeof IP_LIMIT_VARS)[number],
+  typeof posInt
+>;
 
-/** Limits have no defaults here: every value must come from `.env`. */
+/** Limits have no defaults here: every value must come from `.env`. Secrets have none either. */
 export const apiEnvSchema = z.object({
   NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
+  INSTANCE_ID: z.string().min(1).default('api-local'),
   DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url().default('redis://redis:6379'),
   REDIS_KEY_PREFIX: z.string().default('app:'),
+  REDIS_OP_TIMEOUT_MS: posInt.default(100),
+  CORS_ORIGINS: csv('http://localhost:8080'),
+  TRUSTED_PROXY_CIDRS: csv('127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'),
+  BODY_LIMIT_BYTES: posInt.default(1_048_576),
+  JWT_ACCESS_SECRET: z.string().min(32),
+  ACCESS_TOKEN_TTL_SEC: posInt.default(900),
+  REFRESH_TOKEN_TTL_SEC: posInt.default(2_592_000),
+  ARGON2_MEMORY_KIB: posInt.default(19_456),
+  COOKIE_SECURE: flag('0'),
+  SERVICE_ADMIN_EMAILS: csv('admin@example.test'),
+  TRASH_RETENTION_DAYS: posInt.default(30),
+  INVITATION_TTL_DAYS: posInt.default(7),
+  PUBLIC_APP_URL: z.string().url().default('http://localhost:8080'),
+  CLOCK_MODE: z.enum(['system', 'controlled']).default('system'),
+  TEST_HOOKS: flag('0'),
   ...limitShape,
 });
 
 export type ApiEnv = Readonly<z.infer<typeof apiEnvSchema>>;
 
-export const parseApiEnv = (source: Readonly<Record<string, string | undefined>>) =>
-  apiEnvSchema.safeParse(source);
+export const parseApiEnv = (source: Readonly<Record<string, string | undefined>>) => apiEnvSchema.safeParse(source);

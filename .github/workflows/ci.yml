@@ -25,6 +25,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm check:forbidden-deps
+      - name: Generated API client matches the schema
+        run: pnpm client:check
 
   test-linux:
     runs-on: ubuntu-latest
@@ -87,6 +89,8 @@ jobs:
           psql -d postgres -c "CREATE ROLE app LOGIN SUPERUSER PASSWORD 'app-local-password'"
           psql -d postgres -c "CREATE DATABASE app OWNER app"
           redis-server --port 6380 --daemonize yes
+          # the per-IP tests connect from several loopback addresses; macOS only has 127.0.0.1 by default
+          for n in $(seq 2 100); do sudo ifconfig lo0 alias 127.0.0.$n up; done
           for _ in $(seq 1 30); do redis-cli ping >/dev/null 2>&1 && redis-cli -p 6380 ping >/dev/null 2>&1 && break; sleep 1; done
       - run: cp .env.example .env
       - run: pnpm install --frozen-lockfile

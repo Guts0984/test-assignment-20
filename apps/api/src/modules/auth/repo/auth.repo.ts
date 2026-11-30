@@ -1,0 +1,92 @@
+import type { Queryable } from '@docs/db/queryable';
+
+export type UserRow = { id: string; email: string; name: string; password_hash: string; is_service_admin: boolean };
+
+export type RefreshRow = {
+  id: string;
+  user_id: string;
+  family_id: string;
+  expires_at: Date;
+  used_at: Date | null;
+  revoked_at: Date | null;
+};
+
+export const findUserByEmail = async (q: Queryable, email: string): Promise<UserRow | undefined> =>
+  (await q.query<UserRow>('SELECT id, email, name, password_hash, is_service_admin FROM users WHERE email = $1', [email])).rows[0];
+
+export const findUserById = async (q: Queryable, id: string): Promise<UserRow | undefined> =>
+  (await q.query<UserRow>('SELECT id, email, name, password_hash, is_service_admin FROM users WHERE id = $1', [id])).rows[0];
+
+export const insertUser = async (
+  q: Queryable,
+  u: { id: string; email: string; name: string; passwordHash: string; isServiceAdmin: boolean; now: Date },
+): Promise<void> => {
+  await q.query('INSERT INTO users (id, email, name, password_hash, is_service_admin, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [
+    u.id, u.email, u.name, u.passwordHash, u.isServiceAdmin, u.now,
+  ]);
+};
+
+/** The user behind an access token, only while its session family has not been revoked. */
+export const loadSessionUser = async (q: Queryable, userId: string, familyId: string): Promise<UserRow | undefined> =>
+  (
+    await q.query<UserRow>(
+      `SELECT u.id, u.email, u.name, u.password_hash, u.is_service_admin FROM users u
+        WHERE u.id = $1
+          AND EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.family_id = $2 AND r.user_id = u.id)
+          AND NOT EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.family_id = $2 AND r.revoked_at IS NOT NULL)`,
+      [userId, familyId],
+    )
+  ).rows[0];
+
+export const insertRefreshToken = async (
+  q: Queryable,
+  t: { id: string; userId: string; familyId: string; tokenHash: string; expiresAt: Date; now: Date },
+): Promise<void> => {
+  await q.query('INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5, $6)', [
+    t.id, t.userId, t.familyId, t.tokenHash, t.expiresAt, t.now,
+  ]);
+};
+
+/** Locks the presented token's row so two parallel refreshes are serialised. */
+export const lockRefreshByHash = async (q: Queryable, tokenHash: string): Promise<RefreshRow | undefined> =>
+  (
+    await q.query<RefreshRow>(
+      'SELECT id, user_id, family_id, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE',
+      [tokenHash],
+    )
+  ).rows[0];
+
+export const markRefreshUsed = async (q: Queryable, id: string, now: Date): Promise<void> => {
+  await q.query('UPDATE refresh_tokens SET used_at = $2 WHERE id = $1', [id, now]);
+};
+
+export const revokeFamily = async (q: Queryable, familyId: string, now: Date): Promise<void> => {
+  await q.query('UPDATE refresh_tokens SET revoked_at = $2 WHERE family_id = $1 AND revoked_at IS NULL', [familyId, now]);
+};
+
+export const revokeAllForUser = async (q: Queryable, userId: string, now: Date): Promise<void> => {
+  await q.query('UPDATE refresh_tokens SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL', [userId, now]);
+};
+
+export const familyOfToken = async (q: Queryable, tokenHash: string): Promise<string | undefined> =>
+  (await q.query<{ family_id: string }>('SELECT family_id FROM refresh_tokens WHERE token_hash = $1', [tokenHash])).rows[0]?.family_id;
+
+export const insertPasswordReset = async (q: Queryable, r: { userId: string; tokenHash: string; expiresAt: Date; now: Date }): Promise<void> => {
+  await q.query('INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) VALUES ($1, $2, $3, $4)', [r.userId, r.tokenHash, r.expiresAt, r.now]);
+};
+
+export const lockReset = async (q: Queryable, tokenHash: string) =>
+  (
+    await q.query<{ id: string; user_id: string; expires_at: Date; used_at: Date | null }>(
+      'SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = $1 FOR UPDATE',
+      [tokenHash],
+    )
+  ).rows[0];
+
+export const markResetUsed = async (q: Queryable, id: string, now: Date): Promise<void> => {
+  await q.query('UPDATE password_resets SET used_at = $2 WHERE id = $1', [id, now]);
+};
+
+export const setPassword = async (q: Queryable, userId: string, passwordHash: string): Promise<void> => {
+  await q.query('UPDATE users SET password_hash = $2 WHERE id = $1', [userId, passwordHash]);
+};

@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.6.0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
@@ -12,7 +14,9 @@
     "test:adv": "vitest run --project adv --passWithNoTests && pnpm check:leftovers",
     "build": "pnpm -r --if-present build",
     "check:forbidden-deps": "tsx scripts/check-forbidden-deps.ts",
-    "check:leftovers": "tsx scripts/check-leftovers.ts"
+    "check:leftovers": "tsx scripts/check-leftovers.ts",
+    "client:gen": "pnpm --filter @docs/web client:gen",
+    "client:check": "bash scripts/client-check.sh"
   },
   "devDependencies": {
     "@eslint/js": "^9",

@@ -21,7 +21,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.module.ts', '**/*.controller.ts', '**/*.gateway.ts', '**/*.service.ts', '**/*.processor.ts', '**/*.guard.ts', '**/*.interceptor.ts', '**/*.pipe.ts', '**/*.filter.ts', 'apps/web/app/**', '**/*.config.{js,ts}', '**/next.config.*', '**/global-setup.ts'],
+    files: ['**/*.module.ts', '**/*.controller.ts', '**/*.gateway.ts', '**/*.service.ts', '**/*.processor.ts', '**/*.guard.ts', '**/*.interceptor.ts', '**/*.pipe.ts', '**/*.filter.ts', '**/*.dto.ts', '**/common/errors.ts', '**/api-errors.ts', 'apps/web/app/**', '**/*.config.{js,ts}', '**/next.config.*', '**/global-setup.ts'],
     rules: { 'no-restricted-syntax': 'off' },
   },
   {
