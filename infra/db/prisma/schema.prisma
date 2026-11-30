@@ -1,0 +1,416 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email          String
+  name           String
+  passwordHash   String   @map("password_hash")
+  isServiceAdmin Boolean  @default(false) @map("is_service_admin")
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@unique([email])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  familyId  String    @map("family_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tokenHash])
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordReset {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tokenHash])
+  @@map("password_resets")
+}
+
+model Team {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@map("teams")
+}
+
+model TeamMember {
+  teamId    String   @map("team_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@id([teamId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model Invitation {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  teamId     String    @map("team_id") @db.Uuid
+  email      String
+  tokenHash  String    @map("token_hash")
+  invitedBy  String    @map("invited_by") @db.Uuid
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tokenHash])
+  @@map("invitations")
+}
+
+model Page {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  teamId           String    @map("team_id") @db.Uuid
+  parentId         String?   @map("parent_id") @db.Uuid
+  ownerId          String    @map("owner_id") @db.Uuid
+  title            String
+  position         Int       @default(0)
+  trashedAt        DateTime? @map("trashed_at") @db.Timestamptz(3)
+  trashedRootId    String?   @map("trashed_root_id") @db.Uuid
+  directEditBanned Boolean   @default(false) @map("direct_edit_banned")
+  aclVersion       Int       @default(0) @map("acl_version")
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@index([teamId, parentId])
+  @@index([ownerId])
+  @@map("pages")
+}
+
+model PageAccess {
+  pageId    String   @map("page_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String
+  grantedBy String   @map("granted_by") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@id([pageId, userId])
+  @@index([userId])
+  @@map("page_access")
+}
+
+model PageAccessLog {
+  pageId     String   @map("page_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  role       String?
+  aclVersion Int      @map("acl_version")
+  at         DateTime @map("at") @db.Timestamptz(3)
+
+  @@id([pageId, aclVersion, userId])
+  @@map("page_access_log")
+}
+
+model PublicLink {
+  tokenHash String    @id @map("token_hash")
+  pageId    String    @map("page_id") @db.Uuid
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@index([pageId])
+  @@map("public_links")
+}
+
+model DocCounter {
+  docId   String @id @map("doc_id") @db.Uuid
+  nextSeq Int    @map("next_seq")
+
+  @@map("doc_counters")
+}
+
+model DocUpdate {
+  docId          String   @map("doc_id") @db.Uuid
+  seq            Int
+  clientId       String   @map("client_id") @db.Uuid
+  clientUpdateId String   @map("client_update_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  yjsClientId    Int      @map("yjs_client_id")
+  leaseEpoch     Int      @map("lease_epoch")
+  aclVersion     Int      @map("acl_version")
+  kind           String
+  payload        Bytes
+  createdAt      DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@id([docId, seq])
+  @@unique([docId, clientId, clientUpdateId])
+  @@index([docId, authorId])
+  @@map("doc_updates")
+}
+
+model DocClient {
+  yjsClientId Int      @id @map("yjs_client_id")
+  docId       String   @map("doc_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  tabId       String   @map("tab_id") @db.Uuid
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@unique([docId, userId, tabId])
+  @@index([docId, userId])
+  @@map("doc_clients")
+}
+
+model DocLease {
+  docId      String   @id @map("doc_id") @db.Uuid
+  holder     String?
+  holderAddr String?  @map("holder_addr")
+  epoch      Int
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  handoffTo  String?  @map("handoff_to")
+
+  @@index([expiresAt])
+  @@map("doc_leases")
+}
+
+model LeaseEvent {
+  id         Int      @id @default(autoincrement())
+  docId      String   @map("doc_id") @db.Uuid
+  fromHolder String?  @map("from_holder")
+  toHolder   String?  @map("to_holder")
+  epoch      Int
+  reason     String
+  startSeq   Int      @map("start_seq")
+  at         DateTime @map("at") @db.Timestamptz(3)
+
+  @@index([docId, at(sort: Desc)])
+  @@map("lease_events")
+}
+
+model ApiInstance {
+  id          String   @id
+  addr        String
+  startedAt   DateTime @map("started_at") @db.Timestamptz(3)
+  heartbeatAt DateTime @map("heartbeat_at") @db.Timestamptz(3)
+
+  @@index([heartbeatAt])
+  @@map("api_instances")
+}
+
+model RejectedUpdate {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  docId          String   @map("doc_id") @db.Uuid
+  clientId       String   @map("client_id") @db.Uuid
+  clientUpdateId String   @map("client_update_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  code           String
+  details        Json?
+  at             DateTime @map("at") @db.Timestamptz(3)
+
+  @@unique([docId, clientId, clientUpdateId])
+  @@index([at(sort: Desc)])
+  @@map("rejected_updates")
+}
+
+model Snapshot {
+  docId      String   @map("doc_id") @db.Uuid
+  upToSeq    Int      @map("up_to_seq")
+  state      Bytes
+  authorship Json
+  createdAt  DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@id([docId, upToSeq])
+  @@map("snapshots")
+}
+
+model Version {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  docId     String   @map("doc_id") @db.Uuid
+  upToSeq   Int      @map("up_to_seq")
+  kind      String
+  label     String?
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@unique([docId, upToSeq])
+  @@map("versions")
+}
+
+model AttributionOverride {
+  docId     String   @map("doc_id") @db.Uuid
+  clientId  Int      @map("client_id")
+  clockFrom Int      @map("clock_from")
+  clockTo   Int      @map("clock_to")
+  authorId  String   @map("author_id") @db.Uuid
+  at        DateTime @map("at") @db.Timestamptz(3)
+  sourceSeq Int      @map("source_seq")
+
+  @@id([docId, clientId, clockFrom])
+  @@map("attribution_overrides")
+}
+
+model ProtectedSection {
+  id        String   @id @db.Uuid
+  docId     String   @map("doc_id") @db.Uuid
+  createdBy String   @map("created_by") @db.Uuid
+  fromSeq   Int      @map("from_seq")
+  toSeq     Int?     @map("to_seq")
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@index([docId])
+  @@map("protected_sections")
+}
+
+model ProtectedSectionEditor {
+  sectionId String @map("section_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+
+  @@id([sectionId, userId])
+  @@map("protected_section_editors")
+}
+
+model Suggestion {
+  id         String    @id @db.Uuid
+  docId      String    @map("doc_id") @db.Uuid
+  authorId   String    @map("author_id") @db.Uuid
+  state      String
+  decidedBy  String?   @map("decided_by") @db.Uuid
+  decidedAt  DateTime? @map("decided_at") @db.Timestamptz(3)
+  decidedSeq Int?      @map("decided_seq")
+  createdSeq Int       @map("created_seq")
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@index([docId, state])
+  @@map("suggestions")
+}
+
+model CommentThread {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  docId         String   @map("doc_id") @db.Uuid
+  state         String
+  anchorStart   Bytes    @map("anchor_start")
+  anchorEnd     Bytes    @map("anchor_end")
+  quote         String
+  createdBy     String   @map("created_by") @db.Uuid
+  createdAt     DateTime @map("created_at") @db.Timestamptz(3)
+  resolvedBy    String?  @map("resolved_by") @db.Uuid
+  detachedAtSeq Int?     @map("detached_at_seq")
+
+  @@index([docId, state])
+  @@map("comment_threads")
+}
+
+model Comment {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  threadId  String   @map("thread_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@index([threadId, createdAt])
+  @@map("comments")
+}
+
+model MentionSeen {
+  docId       String   @map("doc_id") @db.Uuid
+  mentionId   String   @map("mention_id")
+  recipientId String   @map("recipient_id") @db.Uuid
+  firstSeq    Int      @map("first_seq")
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@id([docId, mentionId, recipientId])
+  @@map("mentions_seen")
+}
+
+model Notification {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientId String    @map("recipient_id") @db.Uuid
+  docId       String    @map("doc_id") @db.Uuid
+  kind        String
+  mentionId   String?   @map("mention_id")
+  dedupeKey   String    @map("dedupe_key")
+  payload     Json
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+  emailedAt   DateTime? @map("emailed_at") @db.Timestamptz(3)
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@unique([recipientId, dedupeKey])
+  @@index([recipientId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model EmailDigest {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientId String    @map("recipient_id") @db.Uuid
+  docId       String    @map("doc_id") @db.Uuid
+  windowStart DateTime  @map("window_start") @db.Timestamptz(3)
+  state       String
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@unique([recipientId, docId, windowStart])
+  @@map("email_digests")
+}
+
+model Outbox {
+  id           Int       @id @default(autoincrement())
+  kind         String
+  dedupeKey    String    @map("dedupe_key")
+  payload      Json
+  state        String
+  runAfter     DateTime  @map("run_after") @db.Timestamptz(3)
+  claimedUntil DateTime? @map("claimed_until") @db.Timestamptz(3)
+  attempts     Int
+  lastError    String?   @map("last_error")
+  createdAt    DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@map("outbox")
+}
+
+model SearchDoc {
+  docId      String                  @id @map("doc_id") @db.Uuid
+  teamId     String                  @map("team_id") @db.Uuid
+  title      String
+  bodyText   String                  @map("body_text")
+  tsv        Unsupported("tsvector")
+  indexedSeq Int                     @map("indexed_seq")
+
+  @@map("search_docs")
+}
+
+model File {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pageId     String   @map("page_id") @db.Uuid
+  objectKey  String   @map("object_key")
+  mime       String
+  size       Int
+  uploadedBy String   @map("uploaded_by") @db.Uuid
+  createdAt  DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@unique([objectKey])
+  @@index([pageId])
+  @@map("files")
+}
+
+model Export {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pageId      String   @map("page_id") @db.Uuid
+  requestedBy String   @map("requested_by") @db.Uuid
+  format      String
+  state       String
+  fileKey     String?  @map("file_key")
+  error       String?
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@index([pageId])
+  @@map("exports")
+}

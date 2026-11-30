@@ -3,6 +3,12 @@ import { loadTestkitEnv } from './env';
 import { cloneDatabase, workerDatabaseName } from './pool';
 import { redisPrefixFor } from './redis-namespace';
 
+declare module 'vitest' {
+  export interface ProvidedContext {
+    testRunId: string;
+  }
+}
+
 export type WorkerContext = {
   readonly runId: string;
   readonly worker: string;

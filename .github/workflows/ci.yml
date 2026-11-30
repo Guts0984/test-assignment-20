@@ -56,6 +56,12 @@ jobs:
         run: docker run -d --name redis-chaos -p 6380:6379 redis:7
       - run: cp .env.example .env
       - run: pnpm install --frozen-lockfile
+      - name: Migrations and full seed on a fresh database (the path compose uses)
+        run: |
+          set -a; . ./.env; set +a
+          pnpm --filter @docs/db migrate
+          pnpm --filter @docs/db seed
+          pnpm --filter @docs/db seed | grep -q "skipped"
       - run: pnpm test:unit
       - run: pnpm test:int
       - run: pnpm test:adv

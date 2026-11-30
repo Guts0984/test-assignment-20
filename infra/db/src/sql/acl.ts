@@ -1,0 +1,48 @@
+import type { Queryable } from '../queryable';
+
+export type PageAccessState = {
+  readonly ownerId: string;
+  readonly aclVersion: number;
+  readonly directEditBanned: boolean;
+  readonly trashed: boolean;
+  readonly role: 'owner' | 'editor' | 'commenter' | 'viewer' | undefined;
+};
+
+/**
+ * Reads a user's role on a page and takes a shared lock on the page row until the transaction
+ * ends. A concurrent revocation needs the row exclusively, so a write either commits before the
+ * revocation does or sees the new ACL version and role.
+ */
+export const loadAccessForWrite = async (q: Queryable, pageId: string, userId: string): Promise<PageAccessState | undefined> => {
+  const r = await q.query<{ owner_id: string; acl_version: number; direct_edit_banned: boolean; trashed_at: Date | null; role: string | null }>(
+    `SELECT p.owner_id, p.acl_version, p.direct_edit_banned, p.trashed_at, pa.role
+       FROM pages p LEFT JOIN page_access pa ON pa.page_id = p.id AND pa.user_id = $2
+      WHERE p.id = $1 FOR SHARE OF p`,
+    [pageId, userId],
+  );
+  const row = r.rows[0];
+  if (!row) return undefined;
+  const role = row.owner_id === userId ? 'owner' : (row.role as PageAccessState['role']) ?? undefined;
+  return { ownerId: row.owner_id, aclVersion: row.acl_version, directEditBanned: row.direct_edit_banned, trashed: row.trashed_at !== null, role };
+};
+
+/** Grants, changes or (role = null) revokes access and bumps the ACL version in one transaction. */
+export const setAccess = async (
+  q: Queryable,
+  p: { pageId: string; userId: string; role: 'viewer' | 'commenter' | 'editor' | null; grantedBy: string; now: Date },
+): Promise<number> => {
+  const v = await q.query<{ acl_version: number }>('UPDATE pages SET acl_version = acl_version + 1 WHERE id = $1 RETURNING acl_version', [p.pageId]);
+  const version = v.rows[0]?.acl_version;
+  if (version === undefined) throw new Error('page not found');
+  if (p.role === null) {
+    await q.query('DELETE FROM page_access WHERE page_id = $1 AND user_id = $2', [p.pageId, p.userId]);
+  } else {
+    await q.query(
+      `INSERT INTO page_access (page_id, user_id, role, granted_by, created_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (page_id, user_id) DO UPDATE SET role = EXCLUDED.role, granted_by = EXCLUDED.granted_by`,
+      [p.pageId, p.userId, p.role, p.grantedBy, p.now],
+    );
+  }
+  await q.query('INSERT INTO page_access_log (page_id, user_id, role, acl_version, at) VALUES ($1, $2, $3, $4, $5)', [p.pageId, p.userId, p.role, version, p.now]);
+  return version;
+};
