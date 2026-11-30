@@ -1,0 +1,102 @@
+name: ci
+
+on:
+  push:
+    branches: [dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "1"
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm check:forbidden-deps
+
+  test-linux:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app-local-password
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d app"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Dedicated Redis for FLUSHALL tests
+        run: docker run -d --name redis-chaos -p 6380:6379 redis:7
+      - run: cp .env.example .env
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:unit
+      - run: pnpm test:int
+      - run: pnpm test:adv
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # GitHub macOS runners have no Docker: backing services come from brew.
+      - name: Install and start Postgres 16 and Redis 7
+        run: |
+          brew install postgresql@16 redis
+          brew services start postgresql@16
+          brew services start redis
+          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
+          export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
+          for _ in $(seq 1 60); do pg_isready -q && break; sleep 1; done
+          psql -d postgres -c "CREATE ROLE app LOGIN SUPERUSER PASSWORD 'app-local-password'"
+          psql -d postgres -c "CREATE DATABASE app OWNER app"
+          redis-server --port 6380 --daemonize yes
+          for _ in $(seq 1 30); do redis-cli ping >/dev/null 2>&1 && redis-cli -p 6380 ping >/dev/null 2>&1 && break; sleep 1; done
+      - run: cp .env.example .env
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:unit
+      - run: pnpm test:int
+      - run: pnpm test:adv
+
+  build:
+    runs-on: ubuntu-latest
+    needs: static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
