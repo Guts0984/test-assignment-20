@@ -269,7 +269,7 @@ Jobs:
 
 1. **Install and static checks.** A frozen lockfile install, then typecheck, lint (including the FSD boundaries), then regenerate the OpenAPI client and run `git diff --exit-code`.
 2. **Unit and integration tests** on `ubuntu-latest`, with Postgres 16 and Redis 7 as services: `test:unit`, `test:int` and `test:adv`.
-3. **macOS** on `macos-latest`, with `brew services` Postgres 16 and Redis 7: `test:unit` and `test:int`.
+3. ~~macOS job~~ — dropped at the user's explicit request (see plan.md DV-14); no macOS CI job exists.
    - GitHub macOS runners have no Docker. Log this as an assumption.
    - Compose-on-macOS is verified locally and recorded in plan.md.
 4. **Build.**

@@ -74,39 +74,6 @@ jobs:
       - run: pnpm test:int
       - run: pnpm test:adv
 
-  test-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      # GitHub macOS runners have no Docker: backing services come from brew.
-      - name: Install and start Postgres 16 and Redis 7
-        run: |
-          brew install postgresql@16 redis mailpit
-          brew services start postgresql@16
-          brew services start redis
-          brew services start mailpit
-          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
-          export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
-          for _ in $(seq 1 60); do pg_isready -q && break; sleep 1; done
-          psql -d postgres -c "CREATE ROLE app LOGIN SUPERUSER PASSWORD 'app-local-password'"
-          psql -d postgres -c "CREATE DATABASE app OWNER app"
-          redis-server --port 6380 --daemonize yes
-          # the per-IP tests connect from several loopback addresses; macOS only has 127.0.0.1 by default
-          for n in $(seq 2 100); do sudo ifconfig lo0 alias 127.0.0.$n up; done
-          for _ in $(seq 1 30); do redis-cli ping >/dev/null 2>&1 && redis-cli -p 6380 ping >/dev/null 2>&1 && break; sleep 1; done
-      - run: cp .env.example .env
-      - run: pnpm install --frozen-lockfile
-      - name: Chromium for the PDF export tests
-        run: pnpm --filter @docs/worker exec playwright-core install chromium
-      - run: pnpm test:unit
-      - run: pnpm test:int
-      - run: pnpm test:adv
-
   build:
     runs-on: ubuntu-latest
     needs: static
