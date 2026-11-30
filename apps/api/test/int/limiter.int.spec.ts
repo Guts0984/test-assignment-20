@@ -70,19 +70,21 @@ describe('redis limiter', () => {
     const ttl = await redis.pttl(`${ctx.redisPrefix}rl:${key}`);
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(62_000);
-    await limiter.failures.record(`f:${key}`, 5000);
+    await limiter.failures.reserve(`f:${key}`, 5, 5000);
     expect(await redis.pttl(`${ctx.redisPrefix}rl:f:${key}`)).toBeGreaterThan(0);
   });
 
   it('failure counters are atomic under parallel failures and clearable', async () => {
     const limiter = make();
     const key = `login:${randomUUID()}`;
-    await Promise.all(Array.from({ length: 25 }, () => limiter.failures.record(key, 60_000)));
-    const c = await limiter.failures.count(key);
-    expect(c.count).toBe(25);
-    expect(c.ttlMs).toBeGreaterThan(0);
+    const tries = await Promise.all(Array.from({ length: 25 }, () => limiter.failures.reserve(key, 5, 60_000)));
+    expect(tries.filter((t) => t.allowed)).toHaveLength(5);
+    expect(tries.find((t) => !t.allowed)?.retryAfterMs).toBeGreaterThan(0);
+    await limiter.failures.release(key);
+    expect((await limiter.failures.reserve(key, 5, 60_000)).allowed).toBe(true);
+    expect((await limiter.failures.reserve(key, 5, 60_000)).allowed).toBe(false);
     await limiter.failures.clear(key);
-    expect((await limiter.failures.count(key)).count).toBe(0);
+    expect((await limiter.failures.reserve(key, 5, 60_000)).allowed).toBe(true);
   });
 
   it('survives losing Redis data (FLUSHALL-style): counters just reset', async () => {
@@ -114,11 +116,10 @@ describe('redis unavailable', () => {
 
   it('failure counters fall back too, so login lockout still works without Redis', async () => {
     const limiter = make(dead());
-    await limiter.failures.record('acct', 10_000);
-    await limiter.failures.record('acct', 10_000);
-    expect((await limiter.failures.count('acct')).count).toBe(2);
+    const tries = await Promise.all([1, 2, 3].map(() => limiter.failures.reserve('acct', 2, 10_000)));
+    expect(tries.map((t) => t.allowed)).toEqual([true, true, false]);
     await limiter.failures.clear('acct');
-    expect((await limiter.failures.count('acct')).count).toBe(0);
+    expect((await limiter.failures.reserve('acct', 2, 10_000)).allowed).toBe(true);
   });
 
   it('a slow Redis is cut off by the operation timeout', async () => {

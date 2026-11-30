@@ -41,10 +41,17 @@ redis.call('PEXPIRE', KEYS[1], math.ceil(capacity / rate) + 1000)
 return { allowed, retry }
 `;
 
-export const FAILURE_COUNTER_LUA = `
-local c = redis.call('INCR', KEYS[1])
-if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
-return c
+/** Counts an attempt only while the limit has room: check and count are one step. */
+export const RESERVE_ATTEMPT_LUA = `
+local c = tonumber(redis.call('GET', KEYS[1]) or '0')
+if c >= tonumber(ARGV[1]) then return { 0, redis.call('PTTL', KEYS[1]) } end
+if redis.call('INCR', KEYS[1]) == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+return { 1, 0 }
+`;
+
+export const RELEASE_ATTEMPT_LUA = `
+if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then return redis.call('DECR', KEYS[1]) end
+return 0
 `;
 
 type Bucket = { tokens: number; at: number; expiresAt: number };
@@ -77,23 +84,22 @@ export const createLocalBucket = (clock: Clock, maxKeys = 50_000) => {
     return { allowed, retryAfterMs: allowed ? 0 : Math.ceil((cost - tokens) / rate) };
   };
 
-  const count = (key: string): { count: number; ttlMs: number } => {
-    const now = clock.now().getTime();
-    const c = counters.get(key);
-    if (!c || c.expiresAt <= now) return { count: 0, ttlMs: 0 };
-    return { count: c.count, ttlMs: c.expiresAt - now };
-  };
-
-  const record = (key: string, windowMs: number): number => {
+  const reserve = (key: string, limit: number, windowMs: number): Decision => {
     const now = clock.now().getTime();
     sweep(now);
     const c = counters.get(key);
-    const next = c && c.expiresAt > now ? { count: c.count + 1, expiresAt: c.expiresAt } : { count: 1, expiresAt: now + windowMs };
-    counters.set(key, next);
-    return next.count;
+    const live = c && c.expiresAt > now ? c : { count: 0, expiresAt: now + windowMs };
+    if (live.count >= limit) return { allowed: false, retryAfterMs: live.expiresAt - now };
+    counters.set(key, { count: live.count + 1, expiresAt: live.expiresAt });
+    return { allowed: true, retryAfterMs: 0 };
   };
 
-  return { consume, count, record, clear: (key: string): void => void counters.delete(key), size: (): number => buckets.size + counters.size };
+  const release = (key: string): void => {
+    const c = counters.get(key);
+    if (c && c.count > 0) counters.set(key, { ...c, count: c.count - 1 });
+  };
+
+  return { consume, reserve, release, clear: (key: string): void => void counters.delete(key), size: (): number => buckets.size + counters.size };
 };
 
 export type LocalBucket = ReturnType<typeof createLocalBucket>;

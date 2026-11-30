@@ -10,7 +10,7 @@ const code = z.enum(ERROR_CODE_LIST as [ErrorCode, ...ErrorCode[]]);
 
 const resultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('acked'), seq: z.number().int(), duplicate: z.boolean() }),
-  z.object({ status: z.literal('rejected'), code, message: z.string() }),
+  z.object({ status: z.literal('rejected'), code, message: z.string(), placeholder: z.boolean() }),
   z.object({ status: z.literal('retry'), code, retryAfterMs: z.number().int() }),
 ]);
 
@@ -20,6 +20,7 @@ const forwardSchema = z.object({
   tabId: z.string().min(1).max(64),
   clientUpdateId: z.uuid(),
   update: z.string(),
+  abandoned: z.boolean().optional(),
 });
 const commandRequestSchema = z.object({ docId: z.uuid(), userId: z.uuid(), command: commandSchema });
 const revokeSchema = z.object({ pageId: z.uuid(), userId: z.uuid() });

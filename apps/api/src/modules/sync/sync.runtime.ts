@@ -101,6 +101,7 @@ export const createSyncRuntime = (core: Core): SyncRuntime => {
             if (docId && seq && Number.isInteger(Number(seq))) hub.hintHead(docId, Number(seq));
           },
           notification: (userId) => hub.notifyUser(userId),
+          session_revoked: (sessionId) => hub.endSession(sessionId),
           // the shared test clock: only present, and only followed, when time is controlled
           ...(core.offsetClock ? { test_clock: (v: string) => core.offsetClock?.set(Number(v)) } : {}),
         },

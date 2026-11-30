@@ -14,15 +14,18 @@ export const fromPg = (c: Pool | PoolClient): Queryable => ({
 
 export const withTransaction = async <T>(pool: Pool, fn: (q: Queryable) => Promise<T>): Promise<T> => {
   const client = await pool.connect();
+  let broken: Error | undefined;
   try {
     await client.query('BEGIN');
     const result = await fn(fromPg(client));
     await client.query('COMMIT');
     return result;
   } catch (e) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    await client.query('ROLLBACK').catch((cause: unknown) => {
+      broken = new Error('the connection was lost', { cause }); // never hand it out again
+    });
     throw e;
   } finally {
-    client.release();
+    client.release(broken);
   }
 };

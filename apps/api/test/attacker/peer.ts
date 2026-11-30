@@ -21,6 +21,7 @@ export type PeerOptions = {
   readonly bid?: string;
   readonly store?: ReturnType<typeof memoryStore>;
   readonly firstUrl?: number;
+  readonly maxUpdateBytes?: number;
 };
 
 export type PeerEvent = { readonly at: number; readonly seq: number; readonly kind: 'client' | 'server'; readonly authorId: string; readonly update: Uint8Array };
@@ -100,19 +101,19 @@ export const createPeer = async (o: PeerOptions): Promise<Peer> => {
   };
 
   const transport: Transport = {
-    join: async (lastSeq) => {
-      const r = await ask<{ ok: boolean; code?: string; yjsClientId: number; role: never; directEditBanned: boolean; headSeq: number; state?: Uint8Array; updates: { seq: number; update: Uint8Array }[] }>('doc:join', { docId: o.docId, tabId, lastSeq });
+    join: async (lastSeq, yjsClientId) => {
+      const r = await ask<{ ok: boolean; code?: string; yjsClientId: number; role: never; directEditBanned: boolean; headSeq: number; state?: Uint8Array; updates: { seq: number; update: Uint8Array }[] }>('doc:join', { docId: o.docId, tabId, lastSeq, yjsClientId: yjsClientId ?? null });
       if (!r.ok) return { ok: false, code: r.code ?? 'ERROR' } satisfies JoinResult;
       return { ok: true, yjsClientId: r.yjsClientId, role: r.role, directEditBanned: r.directEditBanned, headSeq: r.headSeq, ...(r.state ? { state: new Uint8Array(r.state) } : {}), updates: r.updates.map((u) => ({ seq: u.seq, update: new Uint8Array(u.update) })) };
     },
     send: async (e) => {
-      const r = await ask<{ ok?: boolean; code?: string; status?: string; seq?: number; duplicate?: boolean; message?: string; retryAfterMs?: number }>('doc:update', { docId: o.docId, clientUpdateId: e.clientUpdateId, update: e.update }, 4000);
+      const r = await ask<{ ok?: boolean; code?: string; status?: string; seq?: number; duplicate?: boolean; message?: string; placeholder?: boolean; retryAfterMs?: number }>('doc:update', { docId: o.docId, clientUpdateId: e.clientUpdateId, update: e.update, abandoned: e.abandoned }, 4000);
       if (r.ok === false) throw new Error(`refused: ${r.code}`);
       if (r.status === 'acked') {
         acked.push({ id: e.clientUpdateId, update: e.update });
         return { status: 'acked', seq: r.seq ?? 0, duplicate: r.duplicate ?? false } satisfies SendResult;
       }
-      if (r.status === 'rejected') return { status: 'rejected', code: r.code ?? 'REJECTED', message: r.message ?? '' };
+      if (r.status === 'rejected') return { status: 'rejected', code: r.code ?? 'REJECTED', message: r.message ?? '', placeholder: r.placeholder ?? false };
       return { status: 'retry', code: r.code ?? 'RETRY', retryAfterMs: r.retryAfterMs ?? 200 };
     },
     catchUp: async (fromSeq) => {
@@ -123,8 +124,8 @@ export const createPeer = async (o: PeerOptions): Promise<Peer> => {
   };
 
   const engine = createSyncEngine(
-    { transport, store, timers: real, newId: randomUUID, batchMs: 15, retryMs: 150 },
-    { onReplaced: (d) => (undo = createOwnUndo(fragmentOf(d), LOCAL)), onChange: () => undefined },
+    { transport, store, timers: real, newId: randomUUID, batchMs: 15, retryMs: 150, maxUpdateBytes: o.maxUpdateBytes ?? 262_144 },
+    { onNeedsJoin: () => void engine.connected().catch(() => undefined), onReplaced: (d) => (undo = createOwnUndo(fragmentOf(d), LOCAL)), onChange: () => undefined },
   );
   undo = createOwnUndo(fragmentOf(await engine.start()), LOCAL);
 

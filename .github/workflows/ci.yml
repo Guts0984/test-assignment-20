@@ -93,17 +93,23 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
       - run: cp .env.example .env
-      - name: Build and start the whole stack with the test profile (loose limits, test hooks)
-        run: |
-          set -a; . ./.env; set +a
-          export NEXT_PUBLIC_TEST_HOOKS=1
-          docker compose -f docker-compose.yml -f docker-compose.test.yml -p docs-ci up --build --wait --wait-timeout 900
-      - name: Smoke test through nginx
-        run: scripts/compose-smoke.sh
-      - name: Logs on failure
+      - run: pnpm install --frozen-lockfile
+      - name: Chromium for Playwright
+        run: pnpm --filter @docs/web exec playwright install --with-deps chromium
+      - name: Whole stack (test profile), smoke test through nginx, e2e
+        run: scripts/e2e.sh bash -c 'scripts/compose-smoke.sh && pnpm --filter @docs/web exec playwright test'
+      - name: Traces and logs on failure
         if: failure()
-        run: docker compose -p docs-ci logs --no-color --tail 80
-      - name: Tear down
-        if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.test.yml -p docs-ci down -v
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-traces
+          path: |
+            apps/web/test-results
+            test-results
+          if-no-files-found: ignore

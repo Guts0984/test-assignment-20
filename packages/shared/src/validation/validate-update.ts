@@ -4,6 +4,7 @@ import { readNode, baseView, readBlocks } from '../doc/model';
 import { atLeast } from '../access/roles';
 import { err, ok, type Result } from '../result/result';
 import { checkEncoding } from './decode';
+import { checkIntegrity } from './integrity';
 import { analyzeEvents, protectedBlocks, type SectionGuard } from './protection';
 import { checkShape } from './shape';
 import { checkSuggestionRules, collectSuggestions } from './suggestions';
@@ -60,6 +61,9 @@ export const validateUpdate = (input: ValidationInput): Result<Accepted, Rejecti
   if ([...scratch.share.keys()].some((k) => k !== FRAGMENT)) {
     return reject('FOREIGN_ROOT', 'Update writes outside the document body');
   }
+
+  const intact = checkIntegrity(scratch, fragment, input.update);
+  if (!intact.ok) return intact;
 
   const found = analysis as ReturnType<typeof analyzeEvents> | undefined;
   if (found?.violation) return err(found.violation);

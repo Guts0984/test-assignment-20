@@ -15,7 +15,10 @@ export const authProviders = (core: Core): Provider[] => {
     limiter: core.limiter,
     config: {
       refreshTtlSec: env.REFRESH_TOKEN_TTL_SEC,
+      refreshGraceSec: env.REFRESH_REUSE_GRACE_SEC,
       resetTtlSec: 3600,
+      verifyTtlSec: env.VERIFY_EMAIL_TTL_SEC,
+      mailsPerRecipientPerHour: env.LIMIT_MAILS_PER_RECIPIENT_PER_HOUR,
       loginFailuresPerAccountIp: env.LIMIT_LOGIN_PER_ACCOUNT_IP,
       loginWindowSec: env.LIMIT_LOGIN_WINDOW_SEC,
       registerPerHour: env.LIMIT_REGISTER_PER_HOUR,

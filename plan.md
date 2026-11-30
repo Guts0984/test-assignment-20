@@ -236,8 +236,9 @@ Rule applied everywhere: **ASSIGNMENT.md > plan.md > CLAUDE.md > skills > defaul
 | DV-10 | adversarial-testing skill and plan §8.1: IP-limiter tests run behind real nginx. nginx is not installed on every dev machine or on GitHub macOS runners. | Adv tests exercise the api's own trusted-proxy and client-IP logic directly (the skill's stack note allows this): the test client connects from `127.0.0.1` (a trusted peer) or from an untrusted loopback alias such as `127.0.0.2` and sets `X-Forwarded-For`, so "nginx overwrites the header" is modelled by a trusted peer and "direct hit" by an untrusted one. Real nginx behaviour (it overwrites XFF with `$remote_addr`, body limits, websocket upgrade) is verified in the compose-level tests of commits 9–10. |
 | DV-11 | CLAUDE.md defaults: `unplugin-swc` and decorator metadata for DI/DTOs. | Nest 11 with explicit `@Inject(token)` for providers and explicit zod pipes/`@ApiBody` per route, so no `emitDecoratorMetadata` is needed. Vitest, tsx and tsup (all esbuild) run the code, and `tsc` only typechecks. Same guarantees, fewer moving parts. |
 | DV-14 | ASSIGNMENT: tests (and the stack) must pass on macOS as well as Linux; CLAUDE.md CI job 3 (macOS runner). | The user explicitly told me to drop the macOS tests. There is no macOS CI job. Everything runs on Linux in CI; the compose stack has no OS-specific parts, but macOS was not verified after block 7. This is stated in the README. |
-| DV-13 | ASSIGNMENT acceptance check 14 and CLAUDE.md test:stress: `pnpm chaos` with three seeds, 10 minutes each. | The user explicitly allowed cutting this to the minimum to finish sooner (they also named the seed requirement). The finish-line run is one seed for 2 minutes; the script still accepts any `--seed` and `--duration`, so the full run is one command. The data seed is reduced as well, to 3 teams, 12 users and 42 pages (same generator, deterministic, same feature coverage). Stress iterations for the invariant tests are likewise run once at `STRESS_ITERATIONS=5`, not 20. |
-| DV-12 | ASSIGNMENT: MinIO for images and exports. The official `minio/minio` image is no longer published (Docker Hub denies the pull, `quay.io/minio/minio` answers 401). | All storage code speaks plain S3 (`@aws-sdk/client-s3`, path-style, endpoint from `S3_ENDPOINT`), so it works against MinIO or any S3-compatible server. Tests use an in-memory double behind the same `Storage` interface. The image for the compose service is decided at the compose block (see "Open" below) and logged here. |
+| DV-15 | Finish line: stress, perf, full chaos, acceptance table. | Cut at the user's request to finish as soon as possible; README lists exactly what was not run. |
+| DV-13 | ASSIGNMENT acceptance check 14 and CLAUDE.md test:stress: `pnpm chaos` with three seeds, 10 minutes each. | The user explicitly allowed cutting this to the minimum to finish sooner (they also named the seed requirement). The finish-line run is one seed for 2 minutes; the script still accepts any `--seed` and `--duration`, so the full run is one command. The data seed is reduced as well, to 3 teams, 12 users and 42 pages (same generator, deterministic, same feature coverage). |
+| DV-12 | ASSIGNMENT: MinIO for images and exports. The official `minio/minio` image is no longer published (Docker Hub denies the pull, `quay.io/minio/minio` answers 401). | All storage code speaks plain S3 (`@aws-sdk/client-s3`, path-style, endpoint from `S3_ENDPOINT`), so it works against MinIO or any S3-compatible server. Tests use an in-memory double behind the same `Storage` interface. The compose service builds MinIO from its own source at a pinned release (`infra/docker/minio.Dockerfile`). |
 | DV-8 | CLAUDE.md fixture names `makeTeam()/makeUser()/makePage()/makeDoc()` vs the skill's `fx.team()/fx.user(role)/fx.page({protected?, directEditBan?})/fx.doc(text)`. | CLAUDE.md gives them as examples of behaviour, and the skill gives the API. One set of functions, exported as `fx.*`. Behaviour is the same (unique suffix, through repo/API, 2–3 users per test). |
 | DV-9 | CLAUDE.md puts data access in each api module's `repo/`; the worker and tests need the same fence, outbox and search statements. | Shared raw-SQL statements live in the workspace package `infra/db` (`@docs/db`), with the Prisma schema, migrations and seed, and are tested once there. Module repos in api and worker call them. |
 
@@ -891,7 +892,7 @@ Additional items:
 - [x] 6 collaboration features (on main, CI green)
 - [x] 7 worker + admin (on main, CI green on Linux and macOS)
 - [x] 8 web (on main, CI green)
-- [ ] 9 full compose + chaos (committed on dev, awaiting CI)
+- [x] 9 full compose + chaos (on main, CI green incl. compose smoke)
 - [ ] 10 e2e + stress + perf
 - [ ] 11 README + acceptance
 
@@ -899,7 +900,7 @@ Additional items:
 
 | AC | Result | Evidence |
 |---|---|---|
-| 1–17 | pending | — |
+| 1–17 | automated tests of invariants 1–12 per commit; chaos, stress and perf (14, 16) not run on the final version (DV-15); macOS (1, 2) not run (DV-14) | `docs/SECURITY-TESTS.md`, README |
 
 ### Measured performance (filled by `scripts/perf`)
 

@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
-import type { Pool, PoolClient } from 'pg';
-import { fromPg, type Queryable } from '@docs/db/queryable';
+import type { Pool } from 'pg';
+import { withTransaction, type Queryable } from '@docs/db/queryable';
 import { loadAccessForWrite } from '@docs/db/sql/acl';
 import { lockLease } from '@docs/db/sql/lease';
 import { appendUpdate, notifyCommitted } from '@docs/db/sql/log';
@@ -11,11 +11,12 @@ import { mentionsOfFragment } from '@docs/shared/mentions/from-model';
 import { cloneDoc, fragmentOf } from '@docs/shared/doc/build';
 import type { ErrorCode } from '@docs/shared/errors/codes';
 import { clockRanges, makeFiller } from '@docs/shared/validation/filler';
+import { reject } from '@docs/shared/validation/types';
 import { validateUpdate } from '@docs/shared/validation/validate-update';
 import type { Clock } from '../../../common/clock';
 import type { Host, HostManager } from '../../leases/domain/host-manager';
+import { earlierAnswer, placeholderFor } from './placeholder';
 import { hasDeletions, reconcileThreads } from './threads';
-
 export type SubmitInput = {
   readonly docId: string;
   readonly userId: string;
@@ -23,11 +24,13 @@ export type SubmitInput = {
   readonly tabId: string;
   readonly clientUpdateId: string;
   readonly update: Uint8Array;
+  /** The edit was too large to send: `update` only names its clocks. */
+  readonly abandoned?: boolean | undefined;
 };
 
 export type SubmitResult =
   | { readonly status: 'acked'; readonly seq: number; readonly duplicate: boolean }
-  | { readonly status: 'rejected'; readonly code: ErrorCode; readonly message: string }
+  | { readonly status: 'rejected'; readonly code: ErrorCode; readonly message: string; readonly placeholder: boolean }
   | { readonly status: 'retry'; readonly code: ErrorCode; readonly retryAfterMs: number };
 
 /** What every connected client of the document must receive after a commit. */
@@ -59,8 +62,6 @@ const LEASE_LOST_TAG = 'LEASE_LOST';
 const leaseLost = (): Error => Object.assign(new Error(LEASE_LOST_TAG), { leaseLost: true as const });
 const isLeaseLost = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { leaseLost?: unknown }).leaseLost === true;
 
-/** Failures of the bytes themselves: nothing about them is trustworthy, so no placeholder is stored for them. */
-const NO_FILLER: ReadonlySet<ErrorCode> = new Set(['UPDATE_TOO_LARGE', 'INVALID_UPDATE', 'CLIENT_ID_FORBIDDEN']);
 
 type Step = { readonly result: SubmitResult; readonly committed?: Committed; readonly applied?: Uint8Array };
 
@@ -73,48 +74,39 @@ export const createWriteEngine = (d: EngineDeps) => {
     if (!lease || lease.epoch !== host.epoch || lease.holder === null) throw leaseLost();
 
     const access = await loadAccessForWrite(tx, host.docId, input.userId);
+    const prior = await earlierAnswer(tx, input);
+    if (prior) return { result: prior };
     if (!access?.role || access.trashed) {
-      await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code: 'ACCESS_REVOKED', clocks: {}, now });
-      return { result: { status: 'rejected', code: 'ACCESS_REVOKED', message: 'You no longer have access to this page' } };
+      await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code: 'ACCESS_REVOKED', clocks: {}, placeholder: false, now });
+      return { result: { status: 'rejected', code: 'ACCESS_REVOKED', message: 'You no longer have access to this page', placeholder: false } };
     }
 
-    const known = await tx.query<{ seq: number; kind: string }>(
-      'SELECT seq, kind FROM doc_updates WHERE doc_id = $1 AND client_id = $2 AND client_update_id = $3',
-      [host.docId, input.tabId, input.clientUpdateId],
-    );
-    const prior = known.rows[0];
-    if (prior?.kind === 'client') return { result: { status: 'acked', seq: prior.seq, duplicate: true } };
-    if (prior) {
-      const why = await tx.query<{ code: ErrorCode }>('SELECT code FROM rejected_updates WHERE doc_id = $1 AND client_id = $2 AND client_update_id = $3', [host.docId, input.tabId, input.clientUpdateId]);
-      return { result: { status: 'rejected', code: why.rows[0]?.code ?? 'INVALID_UPDATE', message: 'This update was rejected earlier' } };
-    }
-
-    let verdict = validateUpdate({
-      base: host.doc,
-      update: input.update,
-      sender: { userId: input.userId, role: access.role, allowedClientIds: await clientIdsOf(tx, host.docId, input.userId) },
-      directEditBanned: access.directEditBanned,
-      protections: await loadProtections(tx, host.docId),
-      maxUpdateBytes: d.maxUpdateBytes,
-      maxStructs: d.maxStructs,
-    });
+    const sender = { userId: input.userId, role: access.role, allowedClientIds: await clientIdsOf(tx, host.docId, input.userId) };
+    let verdict = input.abandoned
+      ? reject('UPDATE_TOO_LARGE', `Updates may be at most ${d.maxUpdateBytes} bytes`)
+      : validateUpdate({
+          base: host.doc, update: input.update, sender, directEditBanned: access.directEditBanned, protections: await loadProtections(tx, host.docId),
+          maxUpdateBytes: d.maxUpdateBytes, maxStructs: d.maxStructs,
+        });
 
     // A suggestion id that already has a row is either decided (its marks left the document) or being reused:
     // either way the update must not bring it back. This is what keeps "decided once" true for the text as well.
     if (verdict.ok && verdict.value.newSuggestions.length > 0) {
       const taken = await tx.query<{ id: string }>('SELECT id FROM suggestions WHERE id = ANY($1::uuid[])', [verdict.value.newSuggestions.map((n) => n.sid)]);
-      if (taken.rowCount > 0) verdict = { ok: false, error: { code: 'SUGGESTION_ALREADY_DECIDED', message: 'That suggestion was already decided and cannot be reopened' } };
+      if (taken.rowCount > 0) verdict = reject('SUGGESTION_ALREADY_DECIDED', 'That suggestion was already decided and cannot be reopened');
     }
 
     if (!verdict.ok) {
       const { code, message } = verdict.error;
       if (code === 'MISSING_DEPS') return { result: retry('MISSING_DEPS', 100) };
-      const useFiller = !NO_FILLER.has(code);
-      const ranges = useFiller ? clockRanges(input.update) : [];
+      const gap = placeholderFor(host.doc, input.update, sender);
+      if (gap === 'wait') return { result: retry('MISSING_DEPS', 100) };
+      const placeholder = gap !== 'none';
+      const ranges = placeholder ? gap.clocks : [];
       const clocks = Object.fromEntries(ranges.map((r) => [String(r.client), r.from]));
-      await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, now });
-      if (!useFiller) return { result: { status: 'rejected', code, message } };
-      const filler = makeFiller(ranges);
+      await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, placeholder, now });
+      if (ranges.length === 0) return { result: { status: 'rejected', code, message, placeholder } }; // nothing to close: no row, nothing to broadcast
+      const filler = placeholder ? gap.update : makeFiller([]);
       const written = await appendUpdate(tx, {
         docId: host.docId, me: lease.holder, epoch: host.epoch, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId,
         yjsClientId: ranges[0]?.client ?? 1, aclVersion: access.aclVersion, kind: 'server', payload: filler, now,
@@ -122,7 +114,7 @@ export const createWriteEngine = (d: EngineDeps) => {
       if (!written.ok) throw leaseLost();
       await notifyCommitted(tx, host.docId, written.seq);
       return {
-        result: { status: 'rejected', code, message },
+        result: { status: 'rejected', code, message, placeholder },
         committed: { docId: host.docId, seq: written.seq, kind: 'server', update: filler, authorId: input.userId, aclVersion: access.aclVersion, epoch: host.epoch },
         applied: filler,
       };
@@ -163,20 +155,8 @@ export const createWriteEngine = (d: EngineDeps) => {
     };
   };
 
-  const withTx = async (host: Host, input: SubmitInput): Promise<Step> => {
-    const client: PoolClient = await d.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const step = await attempt(fromPg(client), host, input);
-      await client.query('COMMIT'); // the ack below is only sent after this succeeds
-      return step;
-    } catch (e) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw e;
-    } finally {
-      client.release();
-    }
-  };
+  // the ack is only sent after this has committed
+  const withTx = (host: Host, input: SubmitInput): Promise<Step> => withTransaction(d.pool, (tx) => attempt(tx, host, input));
 
   /**
    * Applies one client update on the owner copy. The answer reaches the client only after the

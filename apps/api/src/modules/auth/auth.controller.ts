@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { ApiAcceptedResponse, ApiBearerAuth, ApiBody, ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { loginSchema, passwordResetConfirmSchema, passwordResetRequestSchema, registerSchema, type LoginInput, type RegisterInput } from '@docs/shared/schemas/auth';
+import { loginSchema, passwordResetConfirmSchema, passwordResetRequestSchema, registerSchema, verifyEmailSchema, type LoginInput, type RegisterInput } from '@docs/shared/schemas/auth';
 import { ApiErrors } from '../../common/api-errors';
 import { ClientIp, CurrentUser, Public } from '../../common/decorators';
 import { unwrap } from '../../common/errors';
@@ -9,7 +9,7 @@ import type { AuthUser } from '../../common/request';
 import { TOKENS } from '../../common/tokens';
 import { zod } from '../../common/zod.pipe';
 import type { ApiEnv } from '../../config/env.schema';
-import { LoginDto, PasswordResetConfirmDto, PasswordResetRequestDto, RegisterDto, SessionDto, UserDto } from './dto/auth.dto';
+import { LoginDto, PasswordResetConfirmDto, PasswordResetRequestDto, RegisterDto, RegisterResultDto, SessionDto, UserDto, VerifyEmailDto } from './dto/auth.dto';
 import type { AuthService, Issued } from './domain/auth-service';
 
 const REFRESH_COOKIE = 'refresh';
@@ -34,13 +34,27 @@ export class AuthController {
     return issued.session;
   }
 
+  /** Always answers the same way: whether the address already has an account is only told to the address itself, by mail. */
   @Public()
   @Post('register')
+  @HttpCode(202)
   @ApiBody({ type: RegisterDto })
-  @ApiCreatedResponse({ type: SessionDto })
-  @ApiErrors(409)
-  async register(@Body(zod(registerSchema)) body: RegisterInput, @ClientIp() ip: string, @Res({ passthrough: true }) res: Response) {
-    return this.start(res, unwrap(await this.auth.register(body, ip)));
+  @ApiAcceptedResponse({ type: RegisterResultDto })
+  @ApiErrors()
+  async register(@Body(zod(registerSchema)) body: RegisterInput, @ClientIp() ip: string) {
+    unwrap(await this.auth.register(body, ip));
+    return { status: 'verification_sent' as const };
+  }
+
+  /** The mailed token creates the account (once) and signs the person in. */
+  @Public()
+  @Post('verify-email')
+  @HttpCode(200)
+  @ApiBody({ type: VerifyEmailDto })
+  @ApiOkResponse({ type: SessionDto })
+  @ApiErrors(401)
+  async verifyEmail(@Body(zod(verifyEmailSchema)) body: { token: string }, @Res({ passthrough: true }) res: Response) {
+    return this.start(res, unwrap(await this.auth.verifyEmail(body.token)));
   }
 
   @Public()

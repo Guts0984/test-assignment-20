@@ -37,6 +37,8 @@ export const apiEnvSchema = z.object({
   DATABASE_URL: z.string().url(),
   /** Connections this copy may hold open (Postgres allows 100 by default across all copies). */
   PG_POOL_MAX: posInt.default(10),
+  /** A transaction left idle this long (the process froze) is ended by Postgres, which frees its locks. Keep it below the lease TTL. */
+  PG_IDLE_TX_TIMEOUT_MS: posInt.default(1500),
   REDIS_URL: z.string().url().default('redis://redis:6379'),
   REDIS_KEY_PREFIX: z.string().default('app:'),
   REDIS_OP_TIMEOUT_MS: posInt.default(100),
@@ -46,6 +48,10 @@ export const apiEnvSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(32),
   ACCESS_TOKEN_TTL_SEC: posInt.default(900),
   REFRESH_TOKEN_TTL_SEC: posInt.default(2_592_000),
+  /** The same refresh token presented again this soon after its first use is two tabs racing, not theft. 0 turns the grace off. */
+  REFRESH_REUSE_GRACE_SEC: z.coerce.number().int().min(0).max(60).default(10),
+  /** How long the link in a confirmation mail works. */
+  VERIFY_EMAIL_TTL_SEC: posInt.default(86_400),
   ARGON2_MEMORY_KIB: posInt.default(19_456),
   COOKIE_SECURE: flag('0'),
   SERVICE_ADMIN_EMAILS: csv('admin@example.test'),
@@ -59,7 +65,7 @@ export const apiEnvSchema = z.object({
   S3_SECRET_KEY: z.string().min(8),
   /** Signs the short-lived download links for files and exports. */
   SIGNED_LINK_SECRET: z.string().min(32),
-  SIGNED_LINK_TTL_SEC: posInt.default(300),
+  SIGNED_LINK_TTL_SEC: posInt.default(60),
   UPLOAD_MAX_BYTES: posInt.default(5_242_880),
   CLOCK_MODE: z.enum(['system', 'controlled']).default('system'),
   TEST_HOOKS: flag('0'),

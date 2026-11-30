@@ -236,9 +236,10 @@ describe('comments', () => {
     const outsider = await registerUser(a.baseUrl);
     const body = `ping @{${insider.id}} and @{${outsider.id}} and again @{${insider.id}}`;
     await com.client.post(`/api/pages/${w.pageId}/comments`, { anchor: anchorOf(owner, 0, 5), quote: 'hello', body });
-    const jobs = await a.core.pool.query<{ payload: { recipients: string[] } }>("SELECT payload FROM outbox WHERE kind = 'comment-notify' AND payload->>'docId' = $1", [w.pageId]);
+    const jobs = await a.core.pool.query<{ payload: { recipients: string[] }; wait: number }>("SELECT payload, round(extract(epoch FROM run_after - created_at) * 1000)::int AS wait FROM outbox WHERE kind = 'comment-notify' AND payload->>'docId' = $1", [w.pageId]);
     expect(jobs.rows).toHaveLength(1);
     expect(jobs.rows[0]?.payload.recipients).toEqual([insider.id]);
+    expect(jobs.rows[0]?.wait).toBe(a.core.env.MENTION_DELAY_MS);
     owner.close();
   });
 });

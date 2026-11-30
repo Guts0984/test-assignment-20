@@ -23,13 +23,13 @@ export type JoinResult =
 
 export type SendResult =
   | { readonly status: 'acked'; readonly seq: number; readonly duplicate: boolean }
-  | { readonly status: 'rejected'; readonly code: string; readonly message: string }
+  | { readonly status: 'rejected'; readonly code: string; readonly message: string; readonly placeholder: boolean }
   | { readonly status: 'retry'; readonly code: string; readonly retryAfterMs: number };
 
 /** What the engine needs from the network. A send that never answers must reject (timeout). */
 export type Transport = {
-  readonly join: (lastSeq: number) => Promise<JoinResult>;
-  readonly send: (entry: { clientUpdateId: string; update: Uint8Array }) => Promise<SendResult>;
+  readonly join: (lastSeq: number, yjsClientId: number | undefined) => Promise<JoinResult>;
+  readonly send: (entry: { clientUpdateId: string; update: Uint8Array; abandoned: boolean }) => Promise<SendResult>;
   readonly catchUp: (fromSeq: number) => Promise<CatchUp>;
 };
 

@@ -9,6 +9,7 @@ export const workerEnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DATABASE_URL: z.string().url(),
   PG_POOL_MAX: posInt.default(10),
+  WORKER_PG_IDLE_TX_TIMEOUT_MS: posInt.default(10_000),
   REDIS_URL: z.string().url().default('redis://redis:6379'),
   REDIS_KEY_PREFIX: z.string().default('app:'),
   BULLMQ_PREFIX: z.string().default('bull'),

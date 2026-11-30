@@ -16,7 +16,10 @@ import { newOpaqueToken, sha256Hex, type AccessTokens } from './tokens';
 
 export type AuthConfig = {
   readonly refreshTtlSec: number;
+  readonly refreshGraceSec: number;
   readonly resetTtlSec: number;
+  readonly verifyTtlSec: number;
+  readonly mailsPerRecipientPerHour: number;
   readonly loginFailuresPerAccountIp: number;
   readonly loginWindowSec: number;
   readonly registerPerHour: number;
@@ -37,8 +40,6 @@ export type AuthDeps = {
 export type Issued = { readonly session: Session; readonly refreshToken: string; readonly refreshMaxAgeSec: number };
 
 const toUser = (u: repo.UserRow): User => ({ id: u.id, email: u.email, name: u.name, isServiceAdmin: u.is_service_admin });
-const PG_UNIQUE_VIOLATION = '23505';
-const isUniqueViolation = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { code?: unknown }).code === PG_UNIQUE_VIOLATION;
 
 const rateLimited = (retryAfterMs: number): Outcome<never> =>
   fail('RATE_LIMITED', 'Too many attempts. Try again later.', { retryAfterMs });
@@ -47,6 +48,10 @@ const badCredentials = (): Outcome<never> => fail('INVALID_CREDENTIALS', 'Email 
 export const createAuthService = (d: AuthDeps) => {
   const q = fromPg(d.pool);
   const c = d.config;
+
+  /** One address receives a bounded number of mails of one kind. Above it the mail is dropped silently: the answer never shows it. */
+  const mayMail = async (kind: 'verify' | 'reset', email: string): Promise<boolean> =>
+    (await d.limiter.consume(`mail:${kind}:${sha256Hex(email)}`, perWindow(c.mailsPerRecipientPerHour, 3600))).allowed;
 
   const issue = async (db: ReturnType<typeof fromPg>, user: repo.UserRow, familyId: string): Promise<Issued> => {
     const now = d.clock.now();
@@ -58,26 +63,44 @@ export const createAuthService = (d: AuthDeps) => {
     return { session: { accessToken, user: toUser(user) }, refreshToken: refresh.token, refreshMaxAgeSec: c.refreshTtlSec };
   };
 
-  const register = async (input: RegisterInput, ip: string): Promise<Outcome<Issued>> => {
+  /**
+   * Nothing exists until the address is proven. The answer, and the work behind it (one hash, one small transaction),
+   * are the same whether or not the address has an account; only the mail differs, and only its owner reads that.
+   */
+  const register = async (input: RegisterInput, ip: string): Promise<Outcome<null>> => {
     const gate = await d.limiter.consume(`register:${ipBucket(ip)}`, perWindow(c.registerPerHour, 3600));
     if (!gate.allowed) return rateLimited(gate.retryAfterMs);
     const passwordHash = await d.hasher.hash(input.password);
-    const user: repo.UserRow = { id: randomUUID(), email: input.email, name: input.name, password_hash: passwordHash, is_service_admin: c.adminEmails.has(input.email) };
-    try {
-      return await withTransaction(d.pool, async (tx) => {
-        await repo.insertUser(tx, { id: user.id, email: user.email, name: user.name, passwordHash, isServiceAdmin: user.is_service_admin, now: d.clock.now() });
-        return ok(await issue(tx, user, randomUUID()));
-      });
-    } catch (e) {
-      if (isUniqueViolation(e)) return fail('EMAIL_TAKEN', 'An account with this email already exists', { details: [{ field: 'email', code: 'EMAIL_TAKEN', message: 'An account with this email already exists' }] });
-      throw e;
-    }
+    if (!(await mayMail('verify', input.email))) return ok(null);
+    const now = d.clock.now();
+    const t = newOpaqueToken();
+    await withTransaction(d.pool, async (tx) => {
+      const taken = (await repo.findUserByEmail(tx, input.email)) !== undefined;
+      if (!taken) {
+        await repo.insertPendingRegistration(tx, { email: input.email, name: input.name, passwordHash, tokenHash: t.hash, expiresAt: new Date(now.getTime() + c.verifyTtlSec * 1000), now });
+      }
+      await enqueueOutbox(tx, { kind: 'verify-email', dedupeKey: t.hash, payload: { email: input.email, token: taken ? null : t.token }, runAfter: now, now });
+    });
+    return ok(null);
   };
+
+  /** The token works once. If somebody else proved the same address first, this registration is worth nothing. */
+  const verifyEmail = async (token: string): Promise<Outcome<Issued>> =>
+    withTransaction(d.pool, async (tx): Promise<Outcome<Issued>> => {
+      const now = d.clock.now();
+      const p = await repo.takePendingRegistration(tx, sha256Hex(token), now);
+      const user: repo.UserRow | undefined = p && { id: randomUUID(), email: p.email, name: p.name, password_hash: p.password_hash, is_service_admin: c.adminEmails.has(p.email) };
+      if (!user || !(await repo.insertUser(tx, { id: user.id, email: user.email, name: user.name, passwordHash: user.password_hash, isServiceAdmin: user.is_service_admin, now }))) {
+        return fail('TOKEN_INVALID', 'This confirmation link is invalid or has expired');
+      }
+      return ok(await issue(tx, user, randomUUID()));
+    });
 
   /**
    * Failed logins are counted per (account, IP) and per IP only. An attacker who hammers a victim's
    * email therefore locks out only their own address for that account; the victim, on another IP,
-   * is never affected. There is no account-wide lock.
+   * is never affected. There is no account-wide lock. Once the failures of an address are used up, even the right
+   * password is refused from it until the window ends.
    */
   const login = async (input: LoginInput, ip: string): Promise<Outcome<Issued>> => {
     const bucket = ipBucket(ip);
@@ -85,35 +108,43 @@ export const createAuthService = (d: AuthDeps) => {
     if (!ipGate.allowed) return rateLimited(ipGate.retryAfterMs);
 
     const lockKey = `login:fail:${sha256Hex(input.email)}:${bucket}`;
-    const failures = await d.limiter.failures.count(lockKey);
-    if (failures.count >= c.loginFailuresPerAccountIp) return rateLimited(failures.ttlMs);
+    const attempt = await d.limiter.failures.reserve(lockKey, c.loginFailuresPerAccountIp, c.loginWindowSec * 1000);
+    if (!attempt.allowed) return rateLimited(attempt.retryAfterMs);
 
-    const user = await repo.findUserByEmail(q, input.email);
-    const valid = user ? await d.hasher.verify(user.password_hash, input.password) : await d.hasher.verifyDummy(input.password);
-    if (!user || !valid) {
-      await d.limiter.failures.record(lockKey, c.loginWindowSec * 1000);
-      return badCredentials();
-    }
+    const check = async (): Promise<repo.UserRow | undefined> => {
+      const user = await repo.findUserByEmail(q, input.email);
+      const valid = user ? await d.hasher.verify(user.password_hash, input.password) : await d.hasher.verifyDummy(input.password);
+      return valid ? user : undefined;
+    };
+    const user = await check().catch(async (e: unknown) => {
+      await d.limiter.failures.release(lockKey);
+      throw e;
+    });
+    if (!user) return badCredentials();
     await d.limiter.failures.clear(lockKey);
     return ok(await issue(q, user, randomUUID()));
   };
 
-  /** Rotates the refresh token. Presenting an already-used token means theft: the whole family is revoked. */
+  /**
+   * Rotates the refresh token. The same token again within a few seconds of its FIRST use is a race (two tabs, a retried
+   * request): it gets a token of its own in the same family, and the window is not extended by it. Any later use means
+   * theft: the whole family is revoked. A family that has ended stays ended, grace or not.
+   */
   const refresh = async (presented: string | undefined): Promise<Outcome<Issued>> => {
     if (!presented) return fail('TOKEN_INVALID', 'Refresh token is missing');
     const hash = sha256Hex(presented);
     const now = d.clock.now();
     return withTransaction(d.pool, async (tx): Promise<Outcome<Issued>> => {
       const row = await repo.lockRefreshByHash(tx, hash);
-      if (!row || row.revoked_at) return fail('TOKEN_INVALID', 'Refresh token is invalid');
-      if (row.used_at) {
+      if (!row || row.family_revoked) return fail('TOKEN_INVALID', 'Refresh token is invalid');
+      if (row.used_at && now.getTime() - row.used_at.getTime() >= c.refreshGraceSec * 1000) {
         await repo.revokeFamily(tx, row.family_id, now);
         return fail('REFRESH_REUSED', 'This refresh token was already used; the session was ended');
       }
       if (row.expires_at.getTime() <= now.getTime()) return fail('TOKEN_EXPIRED', 'Refresh token has expired');
       const user = await repo.findUserById(tx, row.user_id);
       if (!user) return fail('TOKEN_INVALID', 'Refresh token is invalid');
-      await repo.markRefreshUsed(tx, row.id, now);
+      if (!row.used_at) await repo.markRefreshUsed(tx, row.id, now);
       return ok(await issue(tx, user, row.family_id));
     });
   };
@@ -137,7 +168,7 @@ export const createAuthService = (d: AuthDeps) => {
     const gate = await d.limiter.consume(`reset:ip:${ipBucket(ip)}`, perWindow(c.ipResetPerHour, 3600));
     if (!gate.allowed) return rateLimited(gate.retryAfterMs);
     const user = await repo.findUserByEmail(q, email);
-    if (user) {
+    if (user && (await mayMail('reset', email))) {
       const now = d.clock.now();
       const t = newOpaqueToken();
       await withTransaction(d.pool, async (tx) => {
@@ -167,7 +198,7 @@ export const createAuthService = (d: AuthDeps) => {
     return u ? ok(toUser(u)) : fail('NOT_FOUND', 'User not found');
   };
 
-  return { register, login, refresh, logout, authenticate, requestPasswordReset, confirmPasswordReset, me };
+  return { register, verifyEmail, login, refresh, logout, authenticate, requestPasswordReset, confirmPasswordReset, me };
 };
 
 export type AuthService = ReturnType<typeof createAuthService>;

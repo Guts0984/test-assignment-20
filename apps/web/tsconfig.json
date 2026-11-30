@@ -30,6 +30,8 @@
     "next-env.d.ts",
     "app",
     "src",
+    "e2e",
+    "playwright.config.ts",
     ".next/types/**/*.ts"
   ],
   "exclude": [

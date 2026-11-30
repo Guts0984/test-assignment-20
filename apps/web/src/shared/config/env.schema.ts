@@ -7,6 +7,7 @@ export const webServerEnvSchema = z.object({
 });
 
 export const webPublicEnvSchema = z.object({
+  NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
   NEXT_PUBLIC_API_URL: z.string().default('/api'),
   NEXT_PUBLIC_WS_PATH: z.string().default('/socket.io'),
   NEXT_PUBLIC_TEST_HOOKS: z.enum(['0', '1']).default('0'),

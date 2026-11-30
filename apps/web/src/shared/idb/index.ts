@@ -1,1 +1,1 @@
-export { clearLocalDocs, createDocStore } from './doc-store';
+export { createDocStore, createLeftoverStore, tabsWithUnsentEdits } from './doc-store';

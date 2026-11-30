@@ -80,18 +80,33 @@ export const setDirectEditBan = async (q: Queryable, pageId: string, banned: boo
   await q.query('UPDATE pages SET direct_edit_banned = $2 WHERE id = $1', [pageId, banned]);
 };
 
-/** Marks a page and all its live descendants as trashed under one root. Returns how many pages moved. */
-export const trashSubtree = async (q: Queryable, rootId: string, now: Date): Promise<number> =>
-  (
-    await q.query(
+/**
+ * Trashes a page and everything below it that belongs to the same owner. The walk stops at the first page of somebody
+ * else: that page is not trashed, it moves (with everything under it) to the nearest ancestor that stays, or to the top
+ * level. Call it under the team lock, so nothing is moved or created under the tree meanwhile.
+ */
+export const trashSubtree = async (q: Queryable, root: Pick<PageRow, 'id' | 'team_id' | 'parent_id' | 'owner_id'>, now: Date): Promise<void> => {
+  const tree = (
+    await q.query<{ id: string; mine: boolean }>(
       `WITH RECURSIVE tree AS (
-         SELECT id FROM pages WHERE id = $1
+         SELECT id, true AS mine FROM pages WHERE id = $1
          UNION ALL
-         SELECT p.id FROM pages p JOIN tree t ON p.parent_id = t.id WHERE p.trashed_at IS NULL)
-       UPDATE pages SET trashed_at = $2, trashed_root_id = $1 WHERE id IN (SELECT id FROM tree) AND trashed_at IS NULL`,
-      [rootId, now],
+         SELECT p.id, p.owner_id = $2 FROM pages p JOIN tree t ON p.parent_id = t.id WHERE t.mine AND p.trashed_at IS NULL)
+       SELECT id, mine FROM tree`,
+      [root.id, root.owner_id],
     )
-  ).rowCount;
+  ).rows;
+  await q.query('UPDATE pages SET trashed_at = $2, trashed_root_id = $1 WHERE id = ANY($3::uuid[])', [root.id, now, tree.filter((p) => p.mine).map((p) => p.id)]);
+  const survivors = tree.filter((p) => !p.mine).map((p) => p.id);
+  if (survivors.length === 0) return;
+  const from = await nextPosition(q, root.team_id, root.parent_id);
+  await q.query(
+    `UPDATE pages p SET parent_id = $2, position = $3 + s.n
+       FROM (SELECT id, (row_number() OVER (ORDER BY position, created_at, id) - 1)::int AS n FROM pages WHERE id = ANY($1::uuid[])) s
+      WHERE p.id = s.id`,
+    [survivors, root.parent_id, from],
+  );
+};
 
 export const restoreSubtree = async (q: Queryable, rootId: string): Promise<void> => {
   await q.query('UPDATE pages SET trashed_at = NULL, trashed_root_id = NULL WHERE trashed_root_id = $1', [rootId]);

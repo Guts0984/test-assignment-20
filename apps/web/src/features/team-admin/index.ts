@@ -1,1 +1,2 @@
-export { CreateTeamForm, MembersPanel } from './ui/team-forms';
+export { CreateTeamForm } from './ui/team-forms';
+export { MembersPanel } from './ui/members-panel';

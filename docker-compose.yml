@@ -3,8 +3,9 @@
 name: docs
 
 x-app: &app
-  build: { context: ., dockerfile: infra/docker/app.Dockerfile, args: { NEXT_PUBLIC_TEST_HOOKS: "${NEXT_PUBLIC_TEST_HOOKS:-0}" } }
-  image: docs-app
+  # built once, by `migrate`; everything else runs the same image
+  image: ${COMPOSE_PROJECT_NAME:-docs}-app
+  pull_policy: never
   env_file: .env
   restart: unless-stopped
 
@@ -69,7 +70,7 @@ services:
 
   minio:
     build: { context: ., dockerfile: infra/docker/minio.Dockerfile }
-    image: docs-minio
+    image: ${COMPOSE_PROJECT_NAME:-docs}-minio
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY}
@@ -93,6 +94,7 @@ services:
   # Applies the migrations and, on an empty database only, the demo data. Then it exits.
   migrate:
     <<: *app
+    build: { context: ., dockerfile: infra/docker/app.Dockerfile, args: { NEXT_PUBLIC_TEST_HOOKS: "${NEXT_PUBLIC_TEST_HOOKS:-0}" } }
     restart: "no"
     working_dir: /repo
     command: ["sh", "-c", "pnpm --filter @docs/db migrate && pnpm --filter @docs/db seed"]

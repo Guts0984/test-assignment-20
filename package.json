@@ -12,12 +12,15 @@
     "test:unit": "vitest run --project unit",
     "test:int": "vitest run --project int && pnpm check:leftovers",
     "test:adv": "vitest run --project adv --no-file-parallelism --passWithNoTests && pnpm check:leftovers",
+    "test:stress": "STRESS_ITERATIONS=20 vitest run --project adv --no-file-parallelism && pnpm check:leftovers",
     "build": "pnpm -r --if-present build",
     "check:forbidden-deps": "tsx scripts/check-forbidden-deps.ts",
     "check:leftovers": "tsx scripts/check-leftovers.ts",
     "client:gen": "pnpm --filter @docs/web client:gen",
     "client:check": "bash scripts/client-check.sh",
-    "chaos": "tsx scripts/chaos/main.ts"
+    "chaos": "tsx scripts/chaos/main.ts",
+    "test:e2e": "scripts/e2e.sh",
+    "perf": "tsx scripts/perf/main.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9",

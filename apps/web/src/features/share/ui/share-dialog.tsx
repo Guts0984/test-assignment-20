@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { usePublicLink, useRemoveShare, useSetShare, useShares, useUpdatePage, type PageInfo } from '@/entities/page';
 import { useMembers } from '@/entities/team';
 import { failureOf } from '@/shared/api';
-import { messageFor } from '@/shared/lib';
+import { messageFor, ROLE_NAME } from '@/shared/lib';
 import { Banner, Button, Dialog } from '@/shared/ui';
 
 type Role = 'viewer' | 'commenter' | 'editor';
@@ -37,7 +37,7 @@ export const ShareDialog = ({ page, open, onClose }: { page: PageInfo; open: boo
                 <span>{s.name} <span className="text-muted">{s.email}</span></span>
                 <span className="flex items-center gap-2">
                   <select aria-label={`Role of ${s.name}`} className="min-h-9 rounded border border-line bg-surface px-1" value={s.role} onChange={(e) => set.mutate({ userId: s.userId, role: e.target.value as Role })}>
-                    {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                    {ROLES.map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}
                   </select>
                   <Button variant="danger" className="min-h-9" onClick={() => remove.mutate(s.userId)}>Remove</Button>
                 </span>
@@ -62,7 +62,7 @@ export const ShareDialog = ({ page, open, onClose }: { page: PageInfo; open: boo
             <label className="flex flex-col gap-1 text-sm font-medium">
               Role
               <select className="min-h-10 rounded-md border border-line bg-surface px-2 text-base" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                {ROLES.map((r) => <option key={r} value={r}>{ROLE_NAME[r]}</option>)}
               </select>
             </label>
             <Button type="submit" variant="primary" disabled={!target} busy={set.isPending}>Share</Button>

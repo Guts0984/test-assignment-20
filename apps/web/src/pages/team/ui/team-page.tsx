@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useTeams } from '@/entities/team';
 import { useTrash, useRestorePage } from '@/entities/page';
 import { CreateTeamForm, MembersPanel } from '@/features/team-admin';
+import { useCurrentUser } from '@/entities/user';
 import { Button, Empty } from '@/shared/ui';
 import { AppShell } from '@/widgets/app-shell';
 import { PageTree } from '@/widgets/page-tree';
@@ -12,6 +13,7 @@ import { PageTree } from '@/widgets/page-tree';
 export const TeamPage = ({ teamId }: { teamId: string }) => {
   const router = useRouter();
   const teams = useTeams();
+  const me = useCurrentUser();
   const team = teams.data?.find((t) => t.id === teamId);
   const trash = useTrash(teamId);
   const restore = useRestorePage();
@@ -34,7 +36,7 @@ export const TeamPage = ({ teamId }: { teamId: string }) => {
           <h1 className="text-2xl font-semibold">{team?.name ?? 'Team'}</h1>
           <p className="text-muted">Pick a page from the list, or create one.</p>
         </header>
-        <MembersPanel teamId={teamId} isOwner={team?.role === 'owner'} />
+        <MembersPanel teamId={teamId} isOwner={team?.role === 'owner'} meId={me?.id ?? ''} onLeft={() => router.replace('/')} />
         <section aria-label="Trash" className="flex flex-col gap-2">
           <h2 className="text-lg font-semibold">Trash</h2>
           {trash.data?.length ? (

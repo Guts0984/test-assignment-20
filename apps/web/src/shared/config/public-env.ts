@@ -9,6 +9,7 @@ const fail = (label: string, error: z.ZodError): never => {
 // Next inlines NEXT_PUBLIC_* only for literal `process.env.NEXT_PUBLIC_X` accesses.
 const loadPublic = (): WebPublicEnv => {
   const parsed = parseWebPublicEnv({
+    NODE_ENV: process.env.NODE_ENV,
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
     NEXT_PUBLIC_WS_PATH: process.env.NEXT_PUBLIC_WS_PATH,
     NEXT_PUBLIC_TEST_HOOKS: process.env.NEXT_PUBLIC_TEST_HOOKS,

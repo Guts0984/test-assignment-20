@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { failureOf, getAccessToken } from '@/shared/api';
+import { authFetch, failureOf } from '@/shared/api';
 import { messageFor } from '@/shared/lib';
 import { Button } from '@/shared/ui';
 
@@ -14,12 +14,8 @@ export const UploadImage = ({ pageId, onUploaded }: { pageId: string; onUploaded
   const upload = async (file: File): Promise<void> => {
     setMessage(undefined);
     if (!TYPES.includes(file.type)) return setMessage('Choose a PNG, JPEG, GIF or WebP picture.');
-    const res = await fetch(`/api/pages/${pageId}/files`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'content-type': file.type, authorization: `Bearer ${getAccessToken() ?? ''}` },
-      body: file,
-    });
+    const res = await authFetch(new Request(`/api/pages/${pageId}/files`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type }, body: file })).catch(() => undefined);
+    if (!res) return setMessage('The picture could not be sent. Check your connection.');
     if (res.ok) return onUploaded(((await res.json()) as { id: string }).id);
     setMessage(messageFor(failureOf(await res.json().catch(() => undefined)).code));
   };

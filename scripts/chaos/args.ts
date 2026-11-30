@@ -16,7 +16,7 @@ export const parseArgs = (argv: readonly string[], env: Readonly<Record<string, 
     durationSec: num('duration', 120),
     clients: num('clients', 8),
     base: get('base', `http://localhost:${env.HTTP_PORT ?? '8080'}`),
-    project: get('project', 'docs'),
+    project: get('project', env.E2E_PROJECT ?? 'docs'),
     databaseUrl: env.DATABASE_URL ?? 'postgres://app:app-local-password@localhost:5432/app',
   };
 };

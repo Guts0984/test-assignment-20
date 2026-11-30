@@ -47,6 +47,21 @@ model PasswordReset {
   @@map("password_resets")
 }
 
+model PendingRegistration {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String
+  name         String
+  passwordHash String   @map("password_hash")
+  tokenHash    String   @map("token_hash")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tokenHash])
+  @@index([email])
+  @@index([expiresAt])
+  @@map("pending_registrations")
+}
+
 model Team {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name      String
@@ -371,6 +386,7 @@ model Outbox {
   claimedUntil DateTime? @map("claimed_until") @db.Timestamptz(3)
   attempts     Int
   lastError    String?   @map("last_error")
+  requestedAgain Boolean  @default(false) @map("requested_again")
   createdAt    DateTime  @map("created_at") @db.Timestamptz(3)
 
   @@map("outbox")

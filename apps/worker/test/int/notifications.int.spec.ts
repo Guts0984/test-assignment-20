@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { useDb, mkUser, mkWorld, mkPage } from '../../../../infra/db/test/helpers';
 import { setAccess } from '@docs/db/sql/acl';
+import { insertComment, insertThread } from '@docs/db/sql/collab';
 import { enqueueOutbox } from '@docs/db/sql/outbox';
 import { insertNotification } from '@docs/db/sql/notifications';
 import { element, textNode, appendBlock, requireBlock } from '@docs/shared/doc/build';
@@ -104,6 +105,33 @@ describe('comment and suggestion notifications', () => {
     expect(await count(ann, 'reply')).toBe(1);
   });
 
+  it('a mention in a comment waits its 30 seconds, and is dropped if the comment is gone or no longer names the person by then', async () => {
+    const w = await mkWorld(db.q);
+    const [kept, removed, gone] = await Promise.all([mkUser(db.q, 'kept'), mkUser(db.q, 'removed'), mkUser(db.q, 'gone')]);
+    for (const u of [kept, removed, gone]) await setAccess(db.q, { pageId: w.pageId, userId: u, role: 'commenter', grantedBy: w.userId, now: T0 });
+    const clock = manualClock();
+    const d = makeDeps(db.pool, clock);
+    const threadId = randomUUID();
+    await insertThread(db.q, { id: threadId, docId: w.pageId, anchorStart: new Uint8Array([0]), anchorEnd: new Uint8Array([0]), quote: 'q', createdBy: w.userId, now: T0 });
+    const comment = async (recipient: string): Promise<string> => {
+      const id = randomUUID();
+      await insertComment(db.q, { id, threadId, authorId: w.userId, body: `hi @{${recipient}}`, now: T0 });
+      await enqueueOutbox(db.q, { kind: 'comment-notify', dedupeKey: `mention:${id}`, payload: { docId: w.pageId, threadId, commentId: id, kind: 'mention', recipients: [recipient], authorId: w.userId }, runAfter: at(30 * SEC), now: T0 });
+      return id;
+    };
+    await comment(kept);
+    const edited = await comment(removed);
+    const deleted = await comment(gone);
+    clock.set(30 * SEC - 1);
+    await runJobs(d);
+    expect(await count(kept)).toBe(0);
+    await db.q.query("UPDATE comments SET body = 'never mind' WHERE id = $1", [edited]);
+    await db.q.query('DELETE FROM comments WHERE id = $1', [deleted]);
+    clock.set(30 * SEC);
+    await runJobs(d);
+    expect([await count(kept, 'mention'), await count(removed), await count(gone)]).toEqual([1, 0, 0]);
+  });
+
   it('a suggestion author hears how it was decided (but not about their own decision)', async () => {
     const w = await mkWorld(db.q);
     const ed = await mkUser(db.q, 'ed');
@@ -192,6 +220,19 @@ describe('email digest', () => {
 });
 
 describe('transactional emails', () => {
+  it('sends the confirmation link for a new address, and only a notice (no link that signs in) for a taken one', async () => {
+    const d = makeDeps(db.pool, manualClock());
+    const [fresh, taken] = [`fresh-${randomUUID().slice(0, 8)}@example.test`, `taken-${randomUUID().slice(0, 8)}@example.test`];
+    const token = 'v'.repeat(43);
+    await enqueueOutbox(db.q, { kind: 'verify-email', dedupeKey: randomUUID(), payload: { email: fresh, token }, runAfter: T0, now: T0 });
+    await enqueueOutbox(db.q, { kind: 'verify-email', dedupeKey: randomUUID(), payload: { email: taken, token: null }, runAfter: T0, now: T0 });
+    await runJobs(d);
+    expect((await waitForMail(MAIL, fresh, 1))[0]?.text).toContain(`http://localhost:8080/verify-email?token=${token}`);
+    const notice = (await waitForMail(MAIL, taken, 1))[0];
+    expect(notice?.text).toMatch(/already have an account/);
+    expect(notice?.text).not.toContain('token=');
+  });
+
   it('sends the password-reset and invitation links', async () => {
     const w = await mkWorld(db.q);
     const user = await mkUser(db.q, 'resetme');

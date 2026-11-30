@@ -80,6 +80,14 @@ export const finishDigest = async (q: Queryable, p: { digestId: string; notifica
 
 // ------------------------------------------------------------------ trash purge
 
-/** Permanently deletes pages that have been in the trash longer than the retention period (children go with their root). */
+/**
+ * Permanently deletes pages that have been in the trash longer than the retention period: exactly the pages trashed
+ * together with an expired root. Anything else below them (a page of its own in the trash, a live one) is not deleted;
+ * the foreign key moves it to the top level.
+ */
 export const purgeExpiredTrash = async (q: Queryable, cutoff: Date): Promise<number> =>
-  (await q.query('DELETE FROM pages WHERE trashed_root_id = id AND trashed_at < $1', [cutoff])).rowCount;
+  (await q.query('DELETE FROM pages WHERE trashed_root_id IN (SELECT id FROM pages WHERE trashed_root_id = id AND trashed_at < $1)', [cutoff])).rowCount;
+
+/** Registrations nobody confirmed in time. */
+export const purgeExpiredRegistrations = async (q: Queryable, now: Date): Promise<number> =>
+  (await q.query('DELETE FROM pending_registrations WHERE expires_at <= $1', [now])).rowCount;

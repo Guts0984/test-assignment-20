@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import * as Y from 'yjs';
+import { appendBlock, element, newDoc, requireBlock, textNode } from '@docs/shared/doc/build';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { errorResponseSchema } from '@docs/shared/errors/error-response';
 import type { Page } from '@docs/shared/schemas/page';
@@ -243,6 +245,29 @@ describe('sharing and revocation', () => {
 });
 
 describe('public links', () => {
+  it('shows the page without pending suggestions and without anybody’s ids', async () => {
+    const w = await makeWorld(api.baseUrl);
+    const suggester = randomUUID();
+    const sid = randomUUID();
+    const mid = randomUUID();
+    const d = newDoc();
+    appendBlock(d, element('paragraph', { bid: 'b-secret', sid: 'section-secret' }, [textNode('kept DELETED ADDED'), element('mention', { mid, userId: suggester, label: 'Rae' })]));
+    appendBlock(d, element('paragraph', { bid: 'b2', sg: sid, sga: suggester }, [textNode('SUGGESTED BLOCK')]));
+    const text = requireBlock(d, 'b-secret').get(0) as Y.XmlText;
+    text.format(5, 7, { suggestionDelete: { sid, author: suggester } });
+    text.format(13, 5, { suggestionInsert: { sid, author: suggester } });
+    text.format(0, 4, { link: { href: 'https://example.test/', by: suggester } });
+    await api.core.pool.query("INSERT INTO doc_leases (doc_id, epoch, expires_at) VALUES ($1, 0, now()) ON CONFLICT DO NOTHING", [w.pageId]);
+    await api.core.pool.query(
+      "INSERT INTO doc_updates (doc_id, seq, client_id, client_update_id, author_id, yjs_client_id, lease_epoch, acl_version, kind, payload, created_at) VALUES ($1, 1, $2, $3, $4, 1, (SELECT epoch FROM doc_leases WHERE doc_id = $1), 0, 'client', $5, now())",
+      [w.pageId, randomUUID(), randomUUID(), w.owner.id, Buffer.from(Y.encodeStateAsUpdate(d))],
+    );
+    const link = await w.owner.client.post<{ token: string }>(`/api/pages/${w.pageId}/public-link`);
+    const view = JSON.stringify((await createClient(api.baseUrl).get<{ content: unknown[] }>(`/api/public/${link.body.token}`)).body.content);
+    for (const shown of ['kept', 'DELETED', 'Rae', 'https://example.test/']) expect(view).toContain(shown);
+    for (const hidden of ['ADDED', 'SUGGESTED BLOCK', suggester, sid, mid, 'b-secret', 'section-secret', 'suggestion']) expect(view).not.toContain(hidden);
+  });
+
   it('opens exactly one page, read-only, without a login, and dies on revoke', async () => {
     const w = await makeWorld(api.baseUrl);
     const child = (await w.owner.client.post<Page>(`/api/teams/${w.teamId}/pages`, { title: 'Secret child', parentId: w.pageId })).body.id;

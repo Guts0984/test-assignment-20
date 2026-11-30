@@ -11,11 +11,12 @@ import type { AuthService } from '../auth/domain/auth-service';
 import type { Limiter } from '../limits/limiter';
 import { perWindow } from '../limits/token-bucket';
 import type { Hub } from './domain/hub';
-import { roomOf } from './domain/hub';
+import { roomOf, sessionRoom } from './domain/hub';
 import type { SyncService } from './domain/sync-service';
 
 export type SocketData = { userId: string; name: string; token: string; checkedAt: number; tabIds: Map<string, string>; cursor: Peer['cursor']; budget: { tokens: number; at: number } };
 const SESSION_RECHECK_MS = 30_000;
+const SWEEP_MS = 10_000;
 const MAX_ROOMS_PER_SOCKET = 20;
 
 const colorOf = (userId: string): string => `#${createHash('sha1').update(userId).digest('hex').slice(0, 6)}`;
@@ -37,6 +38,8 @@ export class SyncGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   afterInit(server: Server): void {
     this.hub.attach(server);
+    // a socket that only listens must not outlive its access token either
+    setInterval(() => void this.sweep(server), SWEEP_MS).unref();
     server.use((socket, next) => {
       void this.authenticate(socket).then(
         () => next(),
@@ -55,7 +58,11 @@ export class SyncGateway implements OnGatewayInit, OnGatewayDisconnect {
     if (!user.ok) throw new Error(user.error.code);
     const data: SocketData = { userId: user.value.id, name: user.value.name, token, checkedAt: this.clock.now().getTime(), tabIds: new Map(), cursor: null, budget: { tokens: 60, at: Date.now() } };
     socket.data = data;
-    await socket.join(`user:${user.value.id}`); // in-app notifications are pushed here
+    await socket.join([`user:${user.value.id}`, sessionRoom(user.value.sessionId)]); // notifications; the end of the session
+  }
+
+  private async sweep(server: Server): Promise<void> {
+    for (const socket of server.sockets.sockets.values()) await this.session(socket).catch(() => undefined); // database away: try again next time
   }
 
   /** Every call re-proves the session now and then, so a logout or password reset ends live sockets too. */
@@ -146,7 +153,7 @@ export class SyncGateway implements OnGatewayInit, OnGatewayDisconnect {
     if (!socket.rooms.has(roomOf(p.data.docId))) return bad('FORBIDDEN', 'Join the document first');
     const tabId = data.tabIds.get(p.data.docId);
     if (!tabId) return bad('FORBIDDEN', 'Join the document first');
-    const result = await this.sync.submit({ docId: p.data.docId, userId: data.userId, tabId, clientUpdateId: p.data.clientUpdateId, update: p.data.update });
+    const result = await this.sync.submit({ docId: p.data.docId, userId: data.userId, tabId, clientUpdateId: p.data.clientUpdateId, update: p.data.update, abandoned: p.data.abandoned });
     return { clientUpdateId: p.data.clientUpdateId, ...result };
   }
 
@@ -162,7 +169,8 @@ export class SyncGateway implements OnGatewayInit, OnGatewayDisconnect {
   }
 
   private async doPresence(socket: Socket, body: unknown) {
-    const data = socket.data as SocketData;
+    const data = await this.session(socket);
+    if (!data) return bad('TOKEN_EXPIRED', 'Please sign in again');
     if (!this.spend(data)) return bad('RATE_LIMITED', 'Too many messages');
     const p = presenceSchema.safeParse(body);
     if (!p.success) return bad('VALIDATION_FAILED', 'Invalid presence message');

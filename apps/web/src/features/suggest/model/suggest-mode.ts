@@ -2,10 +2,14 @@ import { Extension } from '@tiptap/core';
 import type { Mark, MarkType } from '@tiptap/pm/model';
 import { Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import { ySyncPluginKey } from 'y-prosemirror';
+import { newId } from '@/shared/lib';
 
 export type SuggestState = { on: boolean; userId: string };
 
 const GAP_MS = 4000;
+/** Marks the transactions this mode makes itself. */
+const SUGGESTED = 'suggested-edit';
 
 /**
  * "Suggesting" mode: typing is inserted with a suggestion mark and deleting only marks the text as proposed
@@ -17,7 +21,7 @@ export const createSuggestMode = (mode: { current: SuggestState }) => {
   let lastAt = 0;
   const currentSid = (): string => {
     const now = Date.now();
-    if (!sid || now - lastAt > GAP_MS) sid = crypto.randomUUID();
+    if (!sid || now - lastAt > GAP_MS) sid = newId();
     lastAt = now;
     return sid;
   };
@@ -51,7 +55,7 @@ export const createSuggestMode = (mode: { current: SuggestState }) => {
     tr.insertText(text, at);
     tr.addMark(at, at + text.length, ins.create(attrs));
     tr.setSelection(TextSelection.create(tr.doc, at + text.length));
-    view.dispatch(tr.scrollIntoView());
+    view.dispatch(tr.setMeta(SUGGESTED, true).scrollIntoView());
     return true;
   };
 
@@ -63,20 +67,36 @@ export const createSuggestMode = (mode: { current: SuggestState }) => {
     const tr = view.state.tr;
     proposeDelete(view, tr, range[0], range[1], { sid: currentSid(), author: mode.current.userId });
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(forward ? range[1] : range[0], forward ? 1 : -1)));
-    view.dispatch(tr.scrollIntoView());
+    view.dispatch(tr.setMeta(SUGGESTED, true).scrollIntoView());
     return true;
   };
 
-  return Extension.create({
+  /** Enter at the end of a top-level paragraph proposes a new one. Splitting existing text would be a direct edit. */
+  const handleEnter = (view: EditorView): boolean => {
+    const { $from, empty } = view.state.selection;
+    const paragraph = view.state.schema.nodes.paragraph;
+    if (!paragraph || !empty || $from.depth !== 1 || $from.parentOffset < $from.parent.content.size) return true;
+    const at = $from.after(1);
+    const tr = view.state.tr.insert(at, paragraph.create({ bid: newId().slice(0, 12), sg: currentSid(), sga: mode.current.userId }));
+    tr.setSelection(TextSelection.create(tr.doc, at + 1));
+    view.dispatch(tr.setMeta(SUGGESTED, true).scrollIntoView());
+    return true;
+  };
+
+  const extension = Extension.create({
     name: 'suggestMode',
     addProseMirrorPlugins: () => [
       new Plugin({
+        // whatever is not a suggestion (a split, a format, a drop) does not happen in this mode: the server may refuse it, and nobody meant it as a direct edit
+        filterTransaction: (tr) =>
+          !mode.current.on || !tr.docChanged || tr.getMeta(SUGGESTED) === true || tr.getMeta(ySyncPluginKey) !== undefined,
         props: {
           handleTextInput: (view, from, to, text) => handleText(view, from, to, text),
           handleKeyDown: (view, e) => {
             if (!mode.current.on || e.metaKey || e.ctrlKey || e.altKey) return false;
             if (e.key === 'Backspace') return handleDeleteKey(view, false);
             if (e.key === 'Delete') return handleDeleteKey(view, true);
+            if (e.key === 'Enter') return handleEnter(view);
             return false;
           },
           handlePaste: (view, e) => {
@@ -90,4 +110,6 @@ export const createSuggestMode = (mode: { current: SuggestState }) => {
       }),
     ],
   });
+  /** Proposes `text` in place of [from, to). */
+  return { extension, insertText: (view: EditorView, from: number, to: number, text: string): boolean => handleText(view, from, to, text) };
 };

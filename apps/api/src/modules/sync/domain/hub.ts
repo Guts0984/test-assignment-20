@@ -5,6 +5,7 @@ import type { Committed } from './write-engine';
 const PRESENCE_WAIT_MS = 400;
 
 export const roomOf = (docId: string): string => `doc:${docId}`;
+export const sessionRoom = (sessionId: string): string => `session:${sessionId}`;
 
 /** The running Socket.IO server, set by the gateway once it exists. Domain code talks to this, never to Socket.IO directly. */
 export type Hub = {
@@ -19,6 +20,8 @@ export type Hub = {
   readonly notifyUser: (userId: string) => void;
   /** Removes a user's connections to a document on THIS copy. */
   readonly kick: (docId: string, userId: string) => Promise<number>;
+  /** Cuts this copy's connections of one login session (it was logged out or revoked). */
+  readonly endSession: (sessionId: string) => void;
   readonly disconnectAll: () => void;
   readonly hasSubscribers: (docId: string) => boolean;
   /** Everyone connected to the document on any api copy (through the adapter). */
@@ -60,6 +63,9 @@ export const createHub = (): Hub => {
         kicked++;
       }
       return kicked;
+    },
+    endSession: (sessionId) => {
+      server?.local.in(sessionRoom(sessionId)).disconnectSockets(true);
     },
     disconnectAll: () => {
       server?.local.disconnectSockets(true);

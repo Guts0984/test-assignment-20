@@ -2,7 +2,10 @@ import type { Queryable } from '../queryable';
 
 export type OutboxJob = { readonly id: number; readonly kind: string; readonly payload: unknown; readonly attempts: number };
 
-/** Written in the same transaction as the change it announces; one pending row per (kind, key). */
+/**
+ * Written in the same transaction as the change it announces; one pending row per (kind, key). If that job is running
+ * right now, what it read may be older than this change, so it is asked to run once more (a second later) when it ends.
+ */
 export const enqueueOutbox = async (
   q: Queryable,
   p: { kind: string; dedupeKey: string; payload: unknown; runAfter: Date; now: Date },
@@ -10,7 +13,9 @@ export const enqueueOutbox = async (
   const r = await q.query(
     `INSERT INTO outbox (kind, dedupe_key, payload, state, run_after, attempts, created_at)
      VALUES ($1, $2, $3::jsonb, 'pending', $4, 0, $5)
-     ON CONFLICT (kind, dedupe_key) WHERE state = 'pending' DO NOTHING`,
+     ON CONFLICT (kind, dedupe_key) WHERE state = 'pending' DO UPDATE
+        SET requested_again = true, run_after = EXCLUDED.run_after + interval '1 second'
+      WHERE outbox.claimed_until IS NOT NULL`,
     [p.kind, p.dedupeKey, JSON.stringify(p.payload), p.runAfter, p.now],
   );
   return r.rowCount === 1;
@@ -31,7 +36,7 @@ export const claimOutbox = async (
         WHERE state = 'pending' AND run_after <= $1 AND (claimed_until IS NULL OR claimed_until < $1)
         ORDER BY run_after, id LIMIT $2
         FOR UPDATE SKIP LOCKED)
-     UPDATE outbox o SET claimed_until = $3, attempts = o.attempts + 1
+     UPDATE outbox o SET claimed_until = $3, attempts = o.attempts + 1, requested_again = false
        FROM c WHERE o.id = c.id
      RETURNING o.id, o.kind, o.payload, o.attempts`,
     [p.now, p.batch, new Date(p.now.getTime() + p.visibilityMs)],
@@ -39,9 +44,17 @@ export const claimOutbox = async (
   return r.rows.map((x) => ({ id: x.id, kind: x.kind, payload: x.payload, attempts: x.attempts }));
 };
 
+/** Finishes the job, or leaves it pending for another run if it was requested again meanwhile. True if it is finished. */
 export const markOutboxDone = async (q: Queryable, id: number): Promise<boolean> => {
-  const r = await q.query("UPDATE outbox SET state = 'done', claimed_until = NULL WHERE id = $1 AND state = 'pending'", [id]);
-  return r.rowCount === 1;
+  const r = await q.query<{ state: string }>(
+    `UPDATE outbox
+        SET state = CASE WHEN requested_again THEN 'pending' ELSE 'done' END,
+            attempts = CASE WHEN requested_again THEN 0 ELSE attempts END,
+            requested_again = false, claimed_until = NULL
+      WHERE id = $1 AND state = 'pending' RETURNING state`,
+    [id],
+  );
+  return r.rows[0]?.state === 'done';
 };
 
 /** Records a failed attempt; past `maxAttempts` the row becomes `failed` and shows up for admins. */
@@ -63,7 +76,11 @@ export const markOutboxFailure = async (
 
 export const retryFailedOutbox = async (q: Queryable, id: number, now: Date): Promise<boolean> => {
   const r = await q.query(
-    "UPDATE outbox SET state = 'pending', attempts = 0, claimed_until = NULL, run_after = $2, last_error = NULL WHERE id = $1 AND state = 'failed'",
+    // a newer request of the same job may be pending already: then this one is superseded by it
+    `UPDATE outbox f
+        SET state = CASE WHEN EXISTS (SELECT 1 FROM outbox p WHERE p.kind = f.kind AND p.dedupe_key = f.dedupe_key AND p.state = 'pending') THEN 'done' ELSE 'pending' END,
+            attempts = 0, claimed_until = NULL, run_after = $2, last_error = NULL
+      WHERE f.id = $1 AND f.state = 'failed'`,
     [id, now],
   );
   return r.rowCount === 1;
