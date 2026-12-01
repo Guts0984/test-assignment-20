@@ -6,7 +6,7 @@ import { lockLease } from '@docs/db/sql/lease';
 import { appendUpdate, notifyCommitted } from '@docs/db/sql/log';
 import { enqueueOutbox } from '@docs/db/sql/outbox';
 import { insertSuggestion } from '@docs/db/sql/suggestions';
-import { clientIdsOf, loadProtections, recordRejected, registerMention } from '@docs/db/sql/sync';
+import { clientIdsOf, loadProtections, recordRejected, recordRejectedSampled, registerMention } from '@docs/db/sql/sync';
 import { mentionsOfFragment } from '@docs/shared/mentions/from-model';
 import { cloneDoc, fragmentOf } from '@docs/shared/doc/build';
 import type { ErrorCode } from '@docs/shared/errors/codes';
@@ -104,8 +104,9 @@ export const createWriteEngine = (d: EngineDeps) => {
       const placeholder = gap !== 'none';
       const ranges = placeholder ? gap.clocks : [];
       const clocks = Object.fromEntries(ranges.map((r) => [String(r.client), r.from]));
-      // people who may not edit at all leave no trace: their only bound would otherwise be the rate limit
-      if (code !== 'ROLE_FORBIDDEN') await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, placeholder, now });
+      // people who may not edit at all stay visible to the admin, but one row per window, not one per attempt
+      if (code === 'ROLE_FORBIDDEN') await recordRejectedSampled(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, placeholder, now, windowMs: 600_000 });
+      else await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, placeholder, now });
       if (ranges.length === 0) return { result: { status: 'rejected', code, message, placeholder } }; // nothing to close: no row, nothing to broadcast
       const filler = placeholder ? gap.update : makeFiller([]);
       const written = await appendUpdate(tx, {

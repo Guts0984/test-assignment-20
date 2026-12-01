@@ -131,7 +131,7 @@ describe('rules from the page settings', () => {
     d.close();
   });
 
-  it('a rejected update is recorded for the admin, once, with its reason; one from somebody who may not edit at all is not', async () => {
+  it('a rejected update is recorded for the admin, once, with its reason; one from somebody who may not edit at all is recorded too', async () => {
     const w = await makeWorld(a.baseUrl);
     const viewer = await openDoc(a.baseUrl, (await mate(w, 'commenter')).token, w.pageId);
     const c = await mate(w, 'editor');
@@ -145,7 +145,8 @@ describe('rules from the page settings', () => {
     const r = await d.edit(() => requireText(d.doc, 'b1').insert(0, 'y'));
     await d.sendRaw(r.update, r.clientUpdateId); // the same attempt again
     const log = await a.core.pool.query<{ code: string; author_id: string }>('SELECT code, author_id FROM rejected_updates WHERE doc_id = $1', [w.pageId]);
-    expect(log.rows).toEqual([{ code: 'SECTION_PROTECTED', author_id: c.id }]);
+    expect(log.rows).toEqual(expect.arrayContaining([{ code: 'SECTION_PROTECTED', author_id: c.id }, { code: 'ROLE_FORBIDDEN', author_id: expect.any(String) }]));
+    expect(log.rows).toHaveLength(2);
     viewer.close();
     owner.close();
     d.close();

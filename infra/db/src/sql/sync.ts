@@ -68,6 +68,19 @@ export const recordRejected = async (
   );
 };
 
+/**
+ * Records a refusal for the admin page, at most one row per (page, person, reason) and window: a person who may not
+ * edit at all and keeps trying stays visible to the admin without growing the table with every attempt.
+ */
+export const recordRejectedSampled = async (
+  q: Queryable,
+  p: Parameters<typeof recordRejected>[1] & { windowMs: number },
+): Promise<void> => {
+  await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`rejected:${p.docId}:${p.authorId}:${p.code}`]);
+  const recent = await q.query('SELECT 1 FROM rejected_updates WHERE doc_id = $1 AND author_id = $2 AND code = $3 AND at > $4 LIMIT 1', [p.docId, p.authorId, p.code, new Date(p.now.getTime() - p.windowMs)]);
+  if (recent.rowCount === 0) await recordRejected(q, p);
+};
+
 /** The answer already given to this update, if it was refused before. */
 export const findRejected = async (q: Queryable, p: { docId: string; clientId: string; clientUpdateId: string }): Promise<{ code: string; placeholder: boolean } | undefined> => {
   const r = await q.query<{ code: string; placeholder: boolean | null }>(

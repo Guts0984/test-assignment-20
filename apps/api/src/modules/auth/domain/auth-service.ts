@@ -25,6 +25,7 @@ export type AuthConfig = {
   readonly registerPerHour: number;
   readonly ipLoginPerMin: number;
   readonly ipResetPerHour: number;
+  readonly ipVerifyPerHour: number;
   readonly adminEmails: ReadonlySet<string>;
 };
 
@@ -93,8 +94,14 @@ export const createAuthService = (d: AuthDeps) => {
    * Opening the link is not enough: the password chosen at registration must be entered too. Otherwise somebody could
    * register another person's address with their own password and wait for that person to click the link.
    */
-  const verifyEmail = async (token: string, password: string): Promise<Outcome<Issued>> =>
-    withTransaction(d.pool, async (tx): Promise<Outcome<Issued>> => {
+  const verifyEmail = async (token: string, password: string, ip: string): Promise<Outcome<Issued>> => {
+    // checking the password is expensive: an address gets a bounded number of checks, and a link 5 wrong passwords
+    const perIp = await d.limiter.consume(`verify:ip:${ipBucket(ip)}`, perWindow(c.ipVerifyPerHour, 3600));
+    if (!perIp.allowed) return rateLimited(perIp.retryAfterMs);
+    const linkKey = `verify:link:${sha256Hex(token)}`;
+    const attempt = await d.limiter.failures.reserve(linkKey, 5, 3_600_000);
+    if (!attempt.allowed) return rateLimited(attempt.retryAfterMs);
+    const result = await withTransaction(d.pool, async (tx): Promise<Outcome<Issued>> => {
       const now = d.clock.now();
       const pending = await repo.findPendingRegistration(tx, sha256Hex(token), now);
       if (!pending || !(await d.hasher.verify(pending.password_hash, password))) return fail('TOKEN_INVALID', 'This confirmation link or password is not valid');
@@ -105,6 +112,11 @@ export const createAuthService = (d: AuthDeps) => {
       }
       return ok(await issue(tx, user, randomUUID()));
     });
+    // only a wrong password counts against the link
+    if (result.ok) await d.limiter.failures.clear(linkKey);
+    else if (result.error.code !== 'TOKEN_INVALID') await d.limiter.failures.release(linkKey);
+    return result;
+  };
 
   /**
    * Failed logins are counted per (account, IP) and per IP only. An attacker who hammers a victim's

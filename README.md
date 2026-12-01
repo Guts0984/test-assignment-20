@@ -266,6 +266,11 @@ limits fall back to per-process counters (fail open, editing is never blocked).
 - Exports and the search index contain pending suggestions as text; public pages do not.
 - The code of `window.__testHooks` is part of the bundle; a normal build never installs it.
 - Signed file links work for anyone who holds them, for 60 seconds.
+- Mail caps count per (recipient, requesting address) and invitations per (recipient, team), so nobody can use up a victim's
+  own mails. The price: an attacker with many addresses (or many teams) can still send one person many mails; each address and
+  each team stays capped, and the per-address limits on registration, resets and invitations bound the total.
+- Refused edits of people who may not edit at all are recorded once per page, person and 10 minutes, not per attempt.
+- A confirmation link allows 5 password checks (and an address 30 an hour); then a new link must be asked for.
 - Digest mails: one per page per 10 minutes and at most `LIMIT_MAILS_PER_RECIPIENT_PER_HOUR` an hour over all pages (later ones wait).
 - A refresh token may be used a second time within `REFRESH_REUSE_GRACE_SEC` (two tabs refreshing at once); a third use ends the session.
 

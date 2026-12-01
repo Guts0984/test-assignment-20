@@ -24,6 +24,7 @@ export const authProviders = (core: Core): Provider[] => {
       registerPerHour: env.LIMIT_REGISTER_PER_HOUR,
       ipLoginPerMin: env.IP_LIMIT_LOGIN_PER_MIN,
       ipResetPerHour: env.IP_LIMIT_PASSWORD_RESET_PER_HOUR,
+      ipVerifyPerHour: env.IP_LIMIT_VERIFY_PER_HOUR,
       adminEmails: new Set(env.SERVICE_ADMIN_EMAILS),
     },
   });

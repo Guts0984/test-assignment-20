@@ -156,6 +156,8 @@ describe('placeholders', () => {
     const seen = owner.received.length;
     for (let i = 0; i < 15; i++) expect(await viewer.sendRaw(forge(viewer, (d) => requireText(d, 'b1').insert(0, `no${i}`)))).toMatchObject({ status: 'rejected', code: 'ROLE_FORBIDDEN' });
     expect(await rows(w.pageId)).toBe(before);
+    // the admin still sees that somebody tried: one row for the window, not fifteen
+    expect((await pool().query("SELECT count(*)::int AS n FROM rejected_updates WHERE doc_id = $1 AND code = 'ROLE_FORBIDDEN'", [w.pageId])).rows[0]).toEqual({ n: 1 });
     await owner.edit(() => requireText(owner.doc, 'b2').insert(0, 'x')); // anything broadcast earlier would have arrived by now
     await waitFor(() => owner.received.length > seen || undefined, { what: 'the owner’s own edit' });
     expect(owner.received.length).toBe(seen + 1);
@@ -168,7 +170,7 @@ describe('placeholders', () => {
     const id = randomUUID();
     const first = await viewer.sendRaw(u, id);
     expect(await viewer.sendRaw(u, id)).toMatchObject({ status: 'rejected', code: first.code as string });
-    expect((await pool().query('SELECT 1 FROM rejected_updates WHERE client_update_id = $1', [id])).rowCount).toBe(0); // nobody who may not edit leaves rows
+    expect((await pool().query('SELECT 1 FROM rejected_updates WHERE client_update_id = $1', [id])).rowCount).toBe(1);
     raw.close();
   });
 

@@ -40,6 +40,16 @@ describe('registration by email', () => {
     expect((await verify(token, anon(), 'attacker-chosen-pass')).status).toBe(200); // only its author can, and the link still works for them
   });
 
+  it('a confirmation link allows only a few password checks, then has to be asked for again', async () => {
+    const email = freshEmail('guess');
+    await register(anon(), email);
+    const token = (await mailsFor(email))[0]?.payload.token ?? '';
+    const tries = [];
+    for (let i = 0; i < 6; i++) tries.push((await verify(token, anon(), `guess-${i}-xxxxxx`)).status);
+    expect(tries).toEqual([401, 401, 401, 401, 401, 429]);
+    expect((await verify(token)).status).toBe(429); // even the right password: the link is used up
+  });
+
 
   it('creates nothing until the address is proven, then signs the person in with a hardened cookie', async () => {
     const c = anon();
@@ -91,7 +101,8 @@ describe('registration by email', () => {
     const token = await verificationToken(api.baseUrl, email);
     const results = await Promise.all(Array.from({ length: 10 }, () => verify(token)));
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
-    for (const r of results.filter((x) => x.status !== 200)) expectError(r, 401, 'TOKEN_INVALID');
+    // the others are refused: the link is used up, or (past 5 checks at once) the link's attempts are
+    for (const r of results.filter((x) => x.status !== 200)) expect([401, 429]).toContain(r.status);
     expect(await usersWith(email)).toHaveLength(1);
   });
 

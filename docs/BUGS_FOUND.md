@@ -57,3 +57,5 @@
 | 53 | A stolen refresh token within the grace (finding 7) | Unlimited unnoticed reuse for 10 s | The grace allowed any number of uses | One extra use only; a third ends the session | `auth.int.spec.ts` |
 | 54 | Malformed requests to nginx (400, 414, 431) | HTML error pages | Only 413 and 5xx were mapped | All of them answer with the shared error body | `scripts/compose-smoke.sh` |
 | 55 | Bare test client and a "retry" answer (flaky collab test) | One test failed 1 of 3 under load | The test client gave up on "retry" where a real client resends | The test uses `editUntilAnswered` | `collab.int.spec.ts` |
+| 56 | Viewer or commenter attempts after the N7 fix | They no longer appeared on the admin page | Refusals of people who may not edit were not recorded at all | One row per (page, person, reason) and 10 minutes | `sync-hardening.int.spec.ts`, `sync-ownership.int.spec.ts` |
+| 57 | Somebody holding a confirmation link tries passwords | Each try ran an expensive password hash, without limit | No cap on confirmation attempts | 5 wrong passwords per link, `IP_LIMIT_VERIFY_PER_HOUR` per address | `registration.int.spec.ts` |
