@@ -32,7 +32,9 @@ test('a duplicated tab that starts with the same copied id loses no text, typing
   expect(await copiedId(second)).not.toBe(id); // it was a copy, and it no longer is
 
   await typeInto(first, 'one ');
+  await settleAll([first, second], ann.token, pageId); // whole words are only compared when they were typed one after the other
   await typeInto(second, 'two ');
+  await settleAll([first, second], ann.token, pageId);
   await Promise.all([typeInto(first, 'AAA '), typeInto(second, 'BBB ')]);
   await settleAll([first, second], ann.token, pageId);
   await second.reload();
