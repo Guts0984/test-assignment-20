@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { withTransaction } from '@docs/db/queryable';
 import { loadAccess } from '@docs/db/sql/acl';
-import { finishDigest, lastDigestStart, lockDigest, startDigest, unemailedFor } from '@docs/db/sql/notifications';
+import { finishDigest, lastDigestStart, lockDigest, lockRecipient, nextDigestSlot, startDigest, unemailedFor } from '@docs/db/sql/notifications';
 import { DONE, type Deps, type Handler } from '../types';
 
 const payload = z.object({ recipientId: z.uuid(), docId: z.uuid() });
@@ -22,7 +22,11 @@ export const createEmailDigestHandler = (d: Deps): Handler => async (job) => {
   const now = d.clock.now();
 
   const plan = await withTransaction(d.pool, async (tx) => {
+    await lockRecipient(tx, recipientId);
     await lockDigest(tx, recipientId, docId);
+    // mentions on many pages must not flood one person: later digests wait for a free slot (nothing is dropped)
+    const slot = await nextDigestSlot(tx, recipientId, now, d.config.digestsPerRecipientPerHour);
+    if (slot && slot.getTime() > now.getTime()) return { wait: slot } as const;
     const last = await lastDigestStart(tx, recipientId, docId);
     if (last && last.getTime() + d.config.digestWindowMs > now.getTime()) return { wait: new Date(last.getTime() + d.config.digestWindowMs) } as const;
     const access = await loadAccess(tx, docId, recipientId);

@@ -168,7 +168,7 @@ describe('placeholders', () => {
     const id = randomUUID();
     const first = await viewer.sendRaw(u, id);
     expect(await viewer.sendRaw(u, id)).toMatchObject({ status: 'rejected', code: first.code as string });
-    expect((await pool().query('SELECT 1 FROM rejected_updates WHERE client_update_id = $1', [id])).rowCount).toBe(1);
+    expect((await pool().query('SELECT 1 FROM rejected_updates WHERE client_update_id = $1', [id])).rowCount).toBe(0); // nobody who may not edit leaves rows
     raw.close();
   });
 

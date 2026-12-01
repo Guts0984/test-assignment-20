@@ -14,7 +14,8 @@ export const enqueueOutbox = async (
     `INSERT INTO outbox (kind, dedupe_key, payload, state, run_after, attempts, created_at)
      VALUES ($1, $2, $3::jsonb, 'pending', $4, 0, $5)
      ON CONFLICT (kind, dedupe_key) WHERE state = 'pending' DO UPDATE
-        SET requested_again = true, run_after = EXCLUDED.run_after + interval '1 second'
+        -- never later than it already was: a run that never ends (its worker died) must not keep being pushed back
+        SET requested_again = true, run_after = LEAST(outbox.run_after, EXCLUDED.run_after)
       WHERE outbox.claimed_until IS NOT NULL`,
     [p.kind, p.dedupeKey, JSON.stringify(p.payload), p.runAfter, p.now],
   );
@@ -65,9 +66,12 @@ export const markOutboxFailure = async (
   const r = await q.query<{ state: 'pending' | 'failed' }>(
     `UPDATE outbox
         SET last_error = $2,
-            state = CASE WHEN attempts >= $3 THEN 'failed' ELSE 'pending' END,
+            -- a request that came in while it ran is a new job: it starts again with its own attempts
+            state = CASE WHEN attempts >= $3 AND NOT requested_again THEN 'failed' ELSE 'pending' END,
+            attempts = CASE WHEN attempts >= $3 AND requested_again THEN 0 ELSE attempts END,
+            requested_again = false,
             claimed_until = NULL,
-            run_after = CASE WHEN attempts >= $3 THEN run_after ELSE $4 END
+            run_after = CASE WHEN attempts >= $3 AND NOT requested_again THEN run_after ELSE $4 END
       WHERE id = $1 AND state = 'pending' RETURNING state`,
     [p.id, p.error.slice(0, 2000), p.maxAttempts, p.retryAt],
   );

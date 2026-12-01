@@ -19,7 +19,7 @@ const open = (s: Session): User => {
 export const login = async (input: LoginInput): Promise<User> => open(must(await api.POST('/api/auth/login', { body: input })));
 /** The answer is the same whether or not the address already has an account: the mail says what to do next. */
 export const register = async (input: RegisterInput): Promise<void> => void must(await api.POST('/api/auth/register', { body: input }));
-export const verifyEmail = async (token: string): Promise<User> => open(must(await api.POST('/api/auth/verify-email', { body: { token } })));
+export const verifyEmail = async (token: string, password: string): Promise<User> => open(must(await api.POST('/api/auth/verify-email', { body: { token, password } })));
 
 export const signedOut = (): void => {
   forget(LAST_USER);

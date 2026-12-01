@@ -24,8 +24,8 @@ test('a suggestion edited by a third person and accepted by the owner becomes pl
 
   // Cy edits inside the suggested text: between "Bobs " and "idea"
   await expect.poll(() => editorText(c.page)).toContain('Bobs idea');
-  await c.page.locator('[data-suggest-insert]').first().click();
-  await c.page.keyboard.press('End');
+  await c.page.locator('.ProseMirror p').first().click();
+  await c.page.keyboard.press('Control+End'); // the suggestion ends the paragraph
   for (let i = 0; i < 'idea'.length; i++) await c.page.keyboard.press('ArrowLeft');
   await c.page.keyboard.type('big ');
   await saved(c.page);

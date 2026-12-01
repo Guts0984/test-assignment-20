@@ -73,6 +73,7 @@ export const checkSuggestionRules = (
     const known = before.suggestions.get(sid);
     if (info.mixed || (known && known.author !== info.author)) return bad('SUGGESTION_AUTHOR_FORGED', 'The author of a suggestion cannot be changed');
     if (known) continue;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return bad('INVALID_DOCUMENT_SHAPE', 'A suggestion id must be a UUID');
     if (info.author !== sender.userId) {
       return bad('SUGGESTION_AUTHOR_FORGED', 'A new suggestion must be authored by the sender');
     }

@@ -27,7 +27,7 @@ export const newUser = async (name: string): Promise<User> => {
   const r = await call<unknown>('POST', '/api/auth/register', undefined, { email, password: PASSWORD, name });
   if (r.status !== 202) throw new Error(`register failed: ${r.status} ${JSON.stringify(r.body)}`);
   const t = await call<{ token: string }>('GET', `/api/test/verification-token?email=${encodeURIComponent(email)}`, undefined);
-  const s = await call<Session>('POST', '/api/auth/verify-email', undefined, { token: t.body.token });
+  const s = await call<Session>('POST', '/api/auth/verify-email', undefined, { token: t.body.token, password: PASSWORD });
   if (s.status >= 300) throw new Error(`verification failed: ${s.status} ${JSON.stringify(s.body)}`);
   return { id: s.body.user.id, name, email, token: s.body.accessToken };
 };

@@ -156,15 +156,20 @@ describe('refresh and logout', () => {
     expect((await s.c.as(r.body.accessToken).get('/api/me')).status).toBe(200);
   });
 
-  it('two tabs refreshing at once both stay signed in: every parallel call gets its own working token', async () => {
+  it('two tabs refreshing at once both stay signed in; a third use of the same token is theft and ends the session', async () => {
     const s = await session();
-    const results = await Promise.all(Array.from({ length: 8 }, () => present(s.refresh)));
-    expect(results.map((r) => r.res.status)).toEqual(Array.from({ length: 8 }, () => 200));
-    expect(new Set(results.map((r) => r.next)).size).toBe(8);
+    const results = await Promise.all(Array.from({ length: 2 }, () => present(s.refresh)));
+    expect(results.map((r) => r.res.status)).toEqual([200, 200]);
+    expect(new Set(results.map((r) => r.next)).size).toBe(2);
     for (const r of results) {
       expect((await anon().get('/api/me', { token: r.res.body.accessToken })).status).toBe(200);
       expect((await present(r.next)).res.status).toBe(200);
     }
+    const third = await session();
+    const two = await Promise.all([present(third.refresh), present(third.refresh)]);
+    expect(two.map((r) => r.res.status)).toEqual([200, 200]);
+    expect((await present(third.refresh)).res.status).toBe(401);
+    expect((await present(two[0]?.next ?? '')).res.status).toBe(401); // the whole session ended
   });
 
   it('reusing an old refresh token after the grace ends the whole session: the newest token and access token die too', async () => {

@@ -7278,10 +7278,16 @@
             "type": "string",
             "minLength": 20,
             "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
-          "token"
+          "token",
+          "password"
         ],
         "additionalProperties": false
       },

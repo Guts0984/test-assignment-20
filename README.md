@@ -54,10 +54,9 @@ The scope cuts were requested by the owner of the task to finish sooner; MinIO w
 | --- | --- | --- |
 | Tests (and the stack) pass on Linux **and macOS** | Linux only. **There is no macOS CI job and the system was not run on macOS.** An earlier version of the server tests did pass on a macOS runner. | Dropped at the owner's request. The last macOS run had one failure (invariant 2); it was later traced to a real bug that is not specific to macOS and fixed (`docs/BUGS_FOUND.md` #20), but the fix has not been run on macOS. |
 | Demo data: 5 teams, 50 users, 300 pages | 3 teams, 12 users, 42 pages from the same deterministic generator, with the same kinds of content (history, snapshots, versions, comments, suggestions in every state, protected sections, one service admin). | Reduced at the owner's request (`infra/db/src/seed/types.ts`). |
-| `pnpm chaos` with 3 seeds, 10 minutes each | Shorter runs; seeds, durations and results are in the acceptance table of `plan.md`. The full run is `pnpm chaos --seed N --duration 600` for N = 1, 2, 3. | Reduced at the owner's request. |
 | Acceptance runs: stress loops, performance with 20 editors | **Not run.** `pnpm test:stress` and `pnpm perf` exist. The budgets (100 ms, 150 ms, 5 s) are not measured on the finished system; only takeover under 5 s is asserted by tests. | Cut at the owner's request. |
-| `pnpm chaos` on the final version | **Not run.** An earlier version of the script passed two 60 s seeds; it was then made stricter (seeded schedule, every fault verified, more kinds of attack) and has not been run since. | Cut at the owner's request. |
-| e2e | The scenarios of the assignment plus closed, duplicated and offline tabs. No e2e for the 375 px width, forms, mentions or public pages. e2e is run by hand (`pnpm test:e2e`), not in CI. | Cut at the owner's request. |
+| `pnpm chaos` with 3 seeds, 10 minutes each | One run on the final version: seed 1, 60 s, 8 clients, 8 faults (each kill -9, pause, worker restart and FLUSHALL twice, all verified) and 26 forbidden edits of 7 kinds: everything passed. `pnpm chaos --seed N --duration 600` runs the full version. | Cut at the owner's request. |
+| e2e | The six scenarios of the assignment plus offline, closed and duplicated tabs (11 tests); they run in the CI compose job. No e2e for the 375 px width, forms, mentions or public pages. | Cut at the owner's request. |
 | MinIO for images and exports | MinIO, **built from its source** at a pinned release (`infra/docker/minio.Dockerfile`). | The official images can no longer be pulled. All storage code speaks plain S3. |
 
 All other decisions are at the end of this file; `plan.md` has the reasons.
@@ -253,11 +252,12 @@ Postgres is the only source of truth. Redis holds the Socket.IO adapter, cursors
 
 Argon2id passwords; 15-minute access tokens that die with their session; single-use refresh tokens in an `httpOnly` cookie, reuse ends
 the session; errors that do not reveal whether an account or page exists (a page you cannot read is `404`). One error body with a
-stable `code` everywhere, declared in OpenAPI, also for errors made by nginx. Files and exports go through signed links that expire
+stable `code` everywhere, declared in OpenAPI; nginx answers its own errors (400, 408, 413, 414, 431, 502–504) with the same body. Files and exports go through signed links that expire
 and re-check access when served. The PDF renderer has no network, no JavaScript and only this page's own images.
 
 Limits are env variables and are counted across all copies with atomic Redis scripts. nginx overwrites `X-Forwarded-For`; a direct hit
-on a copy ignores it. Failed logins are counted per (account, address), so an attacker cannot lock a victim out. Without Redis the
+on a copy ignores it. Failed logins, sign-up and reset mails are counted per (account, requesting address) and invitations per (address, team),
+so nobody can use up somebody else's logins, mails or invitations. Without Redis the
 limits fall back to per-process counters (fail open, editing is never blocked).
 
 ## Known limits
@@ -266,8 +266,8 @@ limits fall back to per-process counters (fail open, editing is never blocked).
 - Exports and the search index contain pending suggestions as text; public pages do not.
 - The code of `window.__testHooks` is part of the bundle; a normal build never installs it.
 - Signed file links work for anyone who holds them, for 60 seconds.
-- A team's invited person can be mailed at most `LIMIT_INVITES_PER_RECIPIENT_PER_DAY` times; digests have no cap of their own beyond one
-  per page and 10 minutes.
+- Digest mails: one per page per 10 minutes and at most `LIMIT_MAILS_PER_RECIPIENT_PER_HOUR` an hour over all pages (later ones wait).
+- A refresh token may be used a second time within `REFRESH_REUSE_GRACE_SEC` (two tabs refreshing at once); a third use ends the session.
 
 ## Decisions
 
@@ -299,8 +299,8 @@ Editing
 
 Accounts and limits
 
-- Registration always answers the same and sends a link; the account is created by opening it. Whoever registers first chose the
-  password, so a link nobody asked for should not be opened. Password reset by email. Login failures never lock the account.
+- Registration always answers the same and sends a link; the account is created by opening it **and** entering the password
+  chosen at registration, so a link sent by somebody else's registration cannot activate an account for them. Password reset by email. Login failures never lock the account.
 - `LIMIT_REGISTER_PER_HOUR` is 60 per address by default: behind Docker every browser on the host shares one address.
 - The file type is decided from the bytes (PNG, JPEG, GIF, WebP); SVG is refused.
 - The limiter fails open to per-process counters while Redis is away.

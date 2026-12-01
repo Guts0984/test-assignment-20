@@ -20,9 +20,10 @@ test('two people and a second device of one of them converge on one paragraph, a
   // all three type at the same time, into the same paragraph
   await Promise.all([typeInto(a1.page, 'AAA '), typeInto(a2.page, 'BBB '), typeInto(b.page, 'CCC ')]);
   for (const s of [a1, a2, b]) await saved(s.page);
-  const texts = await Promise.all([a1, a2, b].map((s) => editorText(s.page)));
-  expect(texts[1]).toBe(texts[0]);
-  expect(texts[2]).toBe(texts[0]);
+  // "saved" means my own edits are confirmed; the others' may still be on their way: wait until all three agree
+  const all = () => Promise.all([a1, a2, b].map((s) => editorText(s.page)));
+  await expect.poll(async () => new Set(await all()).size).toBe(1);
+  const texts = await all();
   for (const part of ['AAA', 'BBB', 'CCC']) expect(texts[0]).toContain(part);
 
   // Bob sees Ann's cursor with her name; Ann sees Bob's

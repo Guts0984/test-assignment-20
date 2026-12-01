@@ -8,6 +8,8 @@ export type JobsConfig = {
   readonly versionActiveMs: number;
   readonly versionIdleMs: number;
   readonly digestWindowMs: number;
+  /** Digest mails one person receives in an hour, over all pages; later ones wait. */
+  readonly digestsPerRecipientPerHour: number;
   readonly trashRetentionDays: number;
   readonly trashPurgeEveryMs: number;
   readonly publicAppUrl: string;

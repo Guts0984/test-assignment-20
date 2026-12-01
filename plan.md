@@ -893,8 +893,8 @@ Additional items:
 - [x] 7 worker + admin (on main, CI green on Linux and macOS)
 - [x] 8 web (on main, CI green)
 - [x] 9 full compose + chaos (on main, CI green incl. compose smoke)
-- [ ] 10 e2e + stress + perf
-- [ ] 11 README + acceptance
+- [x] 10 e2e + chaos (stress and perf not run, DV-15)
+- [x] 11 README
 
 ### Acceptance results (filled at the finish line)
 

@@ -44,6 +44,21 @@ export const unreadCount = async (q: Queryable, userId: string): Promise<number>
 
 // ---------------------------------------------------------------- email digests
 
+/** When the person may receive their next digest, counting every page: at most `perHour` digests an hour. */
+export const nextDigestSlot = async (q: Queryable, recipientId: string, now: Date, perHour: number): Promise<Date | undefined> => {
+  const r = await q.query<{ window_start: Date }>(
+    "SELECT window_start FROM email_digests WHERE recipient_id = $1 AND state IN ('sending', 'sent') AND window_start > $2 ORDER BY window_start DESC LIMIT $3",
+    [recipientId, new Date(now.getTime() - 3_600_000), perHour],
+  );
+  const oldest = r.rows[perHour - 1]?.window_start;
+  return oldest ? new Date(oldest.getTime() + 3_600_000) : undefined;
+};
+
+/** Serialises every digest of one person (across pages) for the rest of the transaction. */
+export const lockRecipient = async (q: Queryable, recipientId: string): Promise<void> => {
+  await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`digest:${recipientId}`]);
+};
+
 export const lastDigestStart = async (q: Queryable, recipientId: string, docId: string): Promise<Date | undefined> =>
   (
     await q.query<{ window_start: Date | null }>(

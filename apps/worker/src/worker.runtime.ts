@@ -24,7 +24,7 @@ export const buildDeps = (env: WorkerEnv, pool: pg.Pool, clock: Clock): Deps => 
   mail: createMailer({ host: env.SMTP_HOST, port: env.SMTP_PORT, from: env.MAIL_FROM }),
   storage: createStorage({ endpoint: env.S3_ENDPOINT, region: env.S3_REGION, bucket: env.S3_BUCKET, accessKey: env.S3_ACCESS_KEY, secretKey: env.S3_SECRET_KEY }),
   config: {
-    versionActiveMs: env.VERSION_ACTIVE_MS, versionIdleMs: env.VERSION_IDLE_MS, digestWindowMs: env.DIGEST_WINDOW_MS,
+    versionActiveMs: env.VERSION_ACTIVE_MS, versionIdleMs: env.VERSION_IDLE_MS, digestWindowMs: env.DIGEST_WINDOW_MS, digestsPerRecipientPerHour: env.LIMIT_MAILS_PER_RECIPIENT_PER_HOUR,
     trashRetentionDays: env.TRASH_RETENTION_DAYS, trashPurgeEveryMs: env.TRASH_PURGE_EVERY_MS, publicAppUrl: env.PUBLIC_APP_URL,
     pdf: { timeoutMs: env.PDF_TIMEOUT_MS, noSandbox: env.PDF_NO_SANDBOX, chromiumPath: env.CHROMIUM_PATH },
   },

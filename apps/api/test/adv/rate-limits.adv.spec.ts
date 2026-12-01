@@ -211,17 +211,20 @@ describe('required limits', () => {
 });
 
 describe('limits per recipient and per user', () => {
-  it('one address is invited a bounded number of times a day, whoever invites; one user creates a bounded number of teams', async () => {
+  it('one team invites one address a bounded number of times a day, without using up other teams\' invitations; one user creates a bounded number of teams', async () => {
     const strict = await startApi(ctx, { ...STRICT_LIMITS, LIMIT_REGISTER_PER_HOUR: '100', LIMIT_INVITES_PER_HOUR: '100', LIMIT_INVITES_PER_RECIPIENT_PER_DAY: '2', LIMIT_TEAMS_PER_DAY: '3' });
     try {
       const target = `target-${randomUUID().slice(0, 8)}@example.test`;
-      const invited = [];
+      // whatever other teams do (here: as many teams as one person may create, each inviting the address), it is not a shared quota
+      const spammer = await registerUser(strict.baseUrl, { ip: ip(90) });
       for (let i = 0; i < 3; i++) {
-        const owner = await registerUser(strict.baseUrl, { ip: ip(90 + i) });
-        const team = await owner.client.post<{ id: string }>('/api/teams', { name: 'T' });
-        invited.push((await owner.client.post(`/api/teams/${team.body.id}/invitations`, { email: target })).status);
+        const t = await spammer.client.post<{ id: string }>('/api/teams', { name: `Spam ${i}` });
+        expect((await spammer.client.post(`/api/teams/${t.body.id}/invitations`, { email: target })).status).toBe(201);
       }
-      expect(invited).toEqual([201, 201, 429]);
+      // a real team can still invite that person
+      const owner = await registerUser(strict.baseUrl, { ip: ip(91) });
+      const team = await owner.client.post<{ id: string }>('/api/teams', { name: 'Real' });
+      expect((await owner.client.post(`/api/teams/${team.body.id}/invitations`, { email: target })).status).toBe(201);
       const u = await registerUser(strict.baseUrl, { ip: ip(93) });
       const teams = await Promise.all(Array.from({ length: 5 }, () => u.client.post('/api/teams', { name: 'T' })));
       expect(statuses(teams).sort()).toEqual([201, 201, 201, 429, 429]);
@@ -240,6 +243,11 @@ describe('limits per recipient and per user', () => {
       expect(statuses([...reg, ...reset])).toEqual(Array.from({ length: 8 }, () => 202));
       const queued = await strict.core.pool.query("SELECT count(*) FILTER (WHERE kind = 'verify-email' AND payload->>'email' = $1)::int AS v, count(*) FILTER (WHERE kind = 'password-reset-email' AND payload->>'userId' = $2)::int AS r FROM outbox", [email, u.id]);
       expect(queued.rows[0]).toEqual({ v: 2, r: 2 });
+      // the cap is per requesting address: whoever spammed it, the owner can still ask for their own mail
+      const owner = client(strict, ip(95));
+      await owner.post('/api/auth/password-reset', { email: u.email });
+      const after = await strict.core.pool.query("SELECT count(*)::int AS r FROM outbox WHERE kind = 'password-reset-email' AND payload->>'userId' = $1", [u.id]);
+      expect(after.rows[0]).toEqual({ r: 3 });
     } finally {
       await strict.close();
     }

@@ -50,8 +50,12 @@ export const createAuthService = (d: AuthDeps) => {
   const c = d.config;
 
   /** One address receives a bounded number of mails of one kind. Above it the mail is dropped silently: the answer never shows it. */
-  const mayMail = async (kind: 'verify' | 'reset', email: string): Promise<boolean> =>
-    (await d.limiter.consume(`mail:${kind}:${sha256Hex(email)}`, perWindow(c.mailsPerRecipientPerHour, 3600))).allowed;
+  /**
+   * One address receives a bounded number of mails of one kind from one requesting address. Counting per recipient alone
+   * would let anyone who knows an address block the mails its owner asks for; this way an attacker only uses up their own share.
+   */
+  const mayMail = async (kind: 'verify' | 'reset', email: string, ip: string): Promise<boolean> =>
+    (await d.limiter.consume(`mail:${kind}:${sha256Hex(email)}:${ipBucket(ip)}`, perWindow(c.mailsPerRecipientPerHour, 3600))).allowed;
 
   const issue = async (db: ReturnType<typeof fromPg>, user: repo.UserRow, familyId: string): Promise<Issued> => {
     const now = d.clock.now();
@@ -71,7 +75,7 @@ export const createAuthService = (d: AuthDeps) => {
     const gate = await d.limiter.consume(`register:${ipBucket(ip)}`, perWindow(c.registerPerHour, 3600));
     if (!gate.allowed) return rateLimited(gate.retryAfterMs);
     const passwordHash = await d.hasher.hash(input.password);
-    if (!(await mayMail('verify', input.email))) return ok(null);
+    if (!(await mayMail('verify', input.email, ip))) return ok(null);
     const now = d.clock.now();
     const t = newOpaqueToken();
     await withTransaction(d.pool, async (tx) => {
@@ -85,9 +89,15 @@ export const createAuthService = (d: AuthDeps) => {
   };
 
   /** The token works once. If somebody else proved the same address first, this registration is worth nothing. */
-  const verifyEmail = async (token: string): Promise<Outcome<Issued>> =>
+  /**
+   * Opening the link is not enough: the password chosen at registration must be entered too. Otherwise somebody could
+   * register another person's address with their own password and wait for that person to click the link.
+   */
+  const verifyEmail = async (token: string, password: string): Promise<Outcome<Issued>> =>
     withTransaction(d.pool, async (tx): Promise<Outcome<Issued>> => {
       const now = d.clock.now();
+      const pending = await repo.findPendingRegistration(tx, sha256Hex(token), now);
+      if (!pending || !(await d.hasher.verify(pending.password_hash, password))) return fail('TOKEN_INVALID', 'This confirmation link or password is not valid');
       const p = await repo.takePendingRegistration(tx, sha256Hex(token), now);
       const user: repo.UserRow | undefined = p && { id: randomUUID(), email: p.email, name: p.name, password_hash: p.password_hash, is_service_admin: c.adminEmails.has(p.email) };
       if (!user || !(await repo.insertUser(tx, { id: user.id, email: user.email, name: user.name, passwordHash: user.password_hash, isServiceAdmin: user.is_service_admin, now }))) {
@@ -137,14 +147,16 @@ export const createAuthService = (d: AuthDeps) => {
     return withTransaction(d.pool, async (tx): Promise<Outcome<Issued>> => {
       const row = await repo.lockRefreshByHash(tx, hash);
       if (!row || row.family_revoked) return fail('TOKEN_INVALID', 'Refresh token is invalid');
-      if (row.used_at && now.getTime() - row.used_at.getTime() >= c.refreshGraceSec * 1000) {
+      // A second use is a race between two tabs only if it is the first one and comes quickly; anything else is theft.
+      if (row.used_at && (row.grace_used_at !== null || now.getTime() - row.used_at.getTime() >= c.refreshGraceSec * 1000)) {
         await repo.revokeFamily(tx, row.family_id, now);
         return fail('REFRESH_REUSED', 'This refresh token was already used; the session was ended');
       }
       if (row.expires_at.getTime() <= now.getTime()) return fail('TOKEN_EXPIRED', 'Refresh token has expired');
       const user = await repo.findUserById(tx, row.user_id);
       if (!user) return fail('TOKEN_INVALID', 'Refresh token is invalid');
-      if (!row.used_at) await repo.markRefreshUsed(tx, row.id, now);
+      if (row.used_at) await repo.markRefreshGraceUsed(tx, row.id, now);
+      else await repo.markRefreshUsed(tx, row.id, now);
       return ok(await issue(tx, user, row.family_id));
     });
   };
@@ -168,7 +180,7 @@ export const createAuthService = (d: AuthDeps) => {
     const gate = await d.limiter.consume(`reset:ip:${ipBucket(ip)}`, perWindow(c.ipResetPerHour, 3600));
     if (!gate.allowed) return rateLimited(gate.retryAfterMs);
     const user = await repo.findUserByEmail(q, email);
-    if (user && (await mayMail('reset', email))) {
+    if (user && (await mayMail('reset', email, ip))) {
       const now = d.clock.now();
       const t = newOpaqueToken();
       await withTransaction(d.pool, async (tx) => {

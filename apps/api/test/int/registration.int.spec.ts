@@ -13,7 +13,7 @@ let api: RunningApi;
 const anon = () => createClient(api.baseUrl);
 const freshEmail = (name = 'new') => `${name}-${randomUUID().slice(0, 8)}@example.test`;
 const register = (c: Client, email: string, over: { name?: string; password?: string } = {}) => c.post('/api/auth/register', { email, password: PASSWORD, name: 'Ann', ...over });
-const verify = (token: string, c: Client = anon()) => c.post<Session>('/api/auth/verify-email', { token });
+const verify = (token: string, c: Client = anon(), password = PASSWORD) => c.post<Session>('/api/auth/verify-email', { token, password });
 const usersWith = async (email: string) => (await api.core.pool.query<{ id: string; name: string }>('SELECT id, name FROM users WHERE email = $1', [email])).rows;
 const mailsFor = async (email: string) => (await api.core.pool.query<{ payload: { token: string | null } }>("SELECT payload FROM outbox WHERE kind = 'verify-email' AND payload->>'email' = $1 ORDER BY id", [email])).rows;
 const expectError = (res: { status: number; body: unknown }, status: number, code: string) => {
@@ -31,6 +31,16 @@ afterAll(async () => {
 });
 
 describe('registration by email', () => {
+  it('somebody who registered another person\'s address cannot have that person activate it: the link also needs the password', async () => {
+    const email = freshEmail('victim');
+    await register(anon(), email, { password: 'attacker-chosen-pass' });
+    const token = (await mailsFor(email))[0]?.payload.token ?? '';
+    expectError(await verify(token, anon(), 'whatever-the-victim-types'), 401, 'TOKEN_INVALID');
+    expect(await usersWith(email)).toEqual([]);
+    expect((await verify(token, anon(), 'attacker-chosen-pass')).status).toBe(200); // only its author can, and the link still works for them
+  });
+
+
   it('creates nothing until the address is proven, then signs the person in with a hardened cookie', async () => {
     const c = anon();
     const email = freshEmail();
@@ -91,8 +101,8 @@ describe('registration by email', () => {
     await register(anon(), email, { name: 'Second', password: 'second-password-2' });
     const tokens = (await mailsFor(email)).map((m) => m.payload.token ?? '');
     expect(new Set(tokens).size).toBe(2);
-    expect((await verify(tokens[0] ?? '')).status).toBe(200);
-    expectError(await verify(tokens[1] ?? ''), 401, 'TOKEN_INVALID');
+    expect((await verify(tokens[0] ?? '', anon(), 'first-password-1')).status).toBe(200);
+    expectError(await verify(tokens[1] ?? '', anon(), 'second-password-2'), 401, 'TOKEN_INVALID');
     expect((await usersWith(email)).map((x) => x.name)).toEqual(['First']);
     expectError(await anon().post('/api/auth/login', { email, password: 'second-password-2' }), 401, 'INVALID_CREDENTIALS');
 

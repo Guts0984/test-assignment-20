@@ -206,6 +206,27 @@ describe('email digest', () => {
     expect(await mailTo(MAIL, email)).toHaveLength(0);
   });
 
+  it('one person gets at most a few digests an hour over all pages; the rest wait and are not lost', async () => {
+    const { w, rae, email, clock, d } = await setup();
+    const pages = [w.pageId];
+    for (let i = 0; i < 4; i++) {
+      const p = await mkPage(db.q, w.teamId, w.userId);
+      await setAccess(db.q, { pageId: p, userId: rae, role: 'viewer', grantedBy: w.userId, now: T0 });
+      pages.push(p);
+    }
+    for (const [i, p] of pages.entries()) {
+      await notify(rae, p, `cap${i}`, T0);
+      await queueDigest(rae, p, T0);
+    }
+    await runJobs(d);
+    expect(await waitForMail(MAIL, email, 3)).toHaveLength(3); // the cap in the test helpers
+    expect(await mailTo(MAIL, email)).toHaveLength(3);
+    clock.set(60 * MIN);
+    await db.q.query("UPDATE outbox SET run_after = $1 WHERE kind = 'email-digest' AND state = 'pending'", [at(60 * MIN)]);
+    await runJobs(d);
+    expect(await waitForMail(MAIL, email, 5)).toHaveLength(5);
+  });
+
   it('digests for different documents are separate emails', async () => {
     const { w, rae, email, d } = await setup();
     const other = await mkPage(db.q, w.teamId, w.userId);

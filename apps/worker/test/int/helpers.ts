@@ -41,7 +41,7 @@ export const makeDeps = (pool: Pool, clock: OffsetClock, storage: Storage = memo
     mail: createMailer({ host: env.SMTP_HOST, port: env.SMTP_PORT, from: 'docs@example.test' }),
     storage,
     config: {
-      versionActiveMs: 600_000, versionIdleMs: 300_000, digestWindowMs: 600_000, trashRetentionDays: 30, trashPurgeEveryMs: 3_600_000,
+      versionActiveMs: 600_000, versionIdleMs: 300_000, digestWindowMs: 600_000, digestsPerRecipientPerHour: 3, trashRetentionDays: 30, trashPurgeEveryMs: 3_600_000,
       publicAppUrl: 'http://localhost:8080', pdf: { timeoutMs: 20_000, noSandbox: true, chromiumPath: undefined }, ...over,
     },
   };

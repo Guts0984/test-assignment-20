@@ -104,7 +104,8 @@ export const createWriteEngine = (d: EngineDeps) => {
       const placeholder = gap !== 'none';
       const ranges = placeholder ? gap.clocks : [];
       const clocks = Object.fromEntries(ranges.map((r) => [String(r.client), r.from]));
-      await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, placeholder, now });
+      // people who may not edit at all leave no trace: their only bound would otherwise be the rate limit
+      if (code !== 'ROLE_FORBIDDEN') await recordRejected(tx, { docId: host.docId, clientId: input.tabId, clientUpdateId: input.clientUpdateId, authorId: input.userId, code, clocks, placeholder, now });
       if (ranges.length === 0) return { result: { status: 'rejected', code, message, placeholder } }; // nothing to close: no row, nothing to broadcast
       const filler = placeholder ? gap.update : makeFiller([]);
       const written = await appendUpdate(tx, {

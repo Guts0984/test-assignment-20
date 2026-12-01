@@ -23,7 +23,7 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 [ -n "$verify" ] || { echo "FAIL no verification mail for $email"; exit 1; }
-token=$(curl -s -X POST "$base/api/auth/verify-email" -H 'content-type: application/json' -d "{\"token\":\"$verify\"}" | sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p')
+token=$(curl -s -X POST "$base/api/auth/verify-email" -H 'content-type: application/json' -d "{\"token\":\"$verify\",\"password\":\"correct-horse-battery\"}" | sed -n 's/.*"accessToken":"\([^"]*\)".*/\1/p')
 [ -n "$token" ] || { echo "FAIL the mailed link did not sign in"; exit 1; }
 echo "ok   registered and confirmed by mail, through nginx"
 team=$(curl -s -X POST "$base/api/teams" -H "authorization: Bearer $token" -H 'content-type: application/json' -d '{"name":"Smoke team"}' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
@@ -51,4 +51,7 @@ expect "a 1.5 MB JSON body is refused" "$(code -X POST "$base/api/teams" -H "aut
 curl -s -X POST "$base/api/teams" -H "authorization: Bearer $token" -H 'content-type: application/json' --data-binary @/tmp/smoke-big.bin | grep -q '"code":"PAYLOAD_TOO_LARGE"' || { echo "FAIL 413 body is not the shared error shape"; exit 1; }
 echo "ok   the refusal uses the shared error body"
 rm -f /tmp/smoke-big.bin
+long=$(head -c 20000 /dev/zero | tr '\0' a)
+curl -s "$base/api/search?q=$long" | grep -q '"code":"MALFORMED_BODY"' || { echo "FAIL an over-long URL is not answered with the shared error body"; exit 1; }
+echo "ok   nginx's own errors use the shared error body"
 echo "compose smoke test passed"

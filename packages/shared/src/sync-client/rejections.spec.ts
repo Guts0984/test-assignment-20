@@ -115,7 +115,7 @@ describe('an acknowledged edit is never one that vanished', () => {
     const { server, c } = await setup();
     c.offline();
     server.setBanned(true);
-    const mine = (d: Y.Doc, at: number, t: string) => requireText(d, 'a').insert(at, t, { [MARK_INSERT]: { sid: 's1', author: 'u' } });
+    const mine = (d: Y.Doc, at: number, t: string) => requireText(d, 'a').insert(at, t, { [MARK_INSERT]: { sid: '00000000-0000-4000-8000-000000000001', author: 'u' } });
     await c.edit((d) => requireText(d, 'a').insert(2, 'DIRECT'));
     await c.edit((d) => mine(d, 8, 'after'));
     await c.edit((d) => mine(d, 2, 'before'));
@@ -131,7 +131,7 @@ describe('an acknowledged edit is never one that vanished', () => {
     c.offline();
     server.setBanned(true);
     await c.edit((d) => appendBlock(d, block('new', 'DIRECT')));
-    await c.edit((d) => requireText(d, 'new').insert(3, 'SUGGESTED', { [MARK_INSERT]: { sid: 's1', author: 'u' } }));
+    await c.edit((d) => requireText(d, 'new').insert(3, 'SUGGESTED', { [MARK_INSERT]: { sid: '00000000-0000-4000-8000-000000000001', author: 'u' } }));
     await c.online();
     await c.settle();
     expect(c.engine.rejected().map((r) => r.code)).toEqual(['DIRECT_EDIT_BANNED', 'DEPENDS_ON_REJECTED']);
@@ -144,7 +144,7 @@ describe('an acknowledged edit is never one that vanished', () => {
     c.offline();
     server.setBanned(true);
     await c.edit((d) => requireText(d, 'a').insert(5, 'DIRECT'));
-    await c.edit((d) => requireText(d, 'b').insert(4, 'S', { [MARK_INSERT]: { sid: 's1', author: 'u' } }));
+    await c.edit((d) => requireText(d, 'b').insert(4, 'S', { [MARK_INSERT]: { sid: '00000000-0000-4000-8000-000000000001', author: 'u' } }));
     await c.online();
     await c.settle();
     expect(content(server.doc)).toBe('alpha|betaS');

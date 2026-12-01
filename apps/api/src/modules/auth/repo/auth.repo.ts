@@ -8,6 +8,7 @@ export type RefreshRow = {
   family_id: string;
   expires_at: Date;
   used_at: Date | null;
+  grace_used_at: Date | null;
   /** True once any token of the family was revoked: a token issued by a refresh that raced the revocation counts too. */
   family_revoked: boolean;
 };
@@ -47,6 +48,10 @@ export const takePendingRegistration = async (q: Queryable, tokenHash: string, n
     )
   ).rows[0];
 
+/** A pending registration that is still valid, locked for the confirmation. */
+export const findPendingRegistration = async (q: Queryable, tokenHash: string, now: Date) =>
+  (await q.query<{ password_hash: string }>('SELECT password_hash FROM pending_registrations WHERE token_hash = $1 AND expires_at > $2 FOR UPDATE', [tokenHash, now])).rows[0];
+
 /** The user behind an access token, only while its session family has not been revoked. */
 export const loadSessionUser = async (q: Queryable, userId: string, familyId: string): Promise<UserRow | undefined> =>
   (
@@ -71,11 +76,16 @@ export const insertRefreshToken = async (
 /** Locks the presented token's row so two parallel refreshes are serialised. The family is read after the lock is held. */
 export const lockRefreshByHash = async (q: Queryable, tokenHash: string): Promise<RefreshRow | undefined> => {
   const row = (
-    await q.query<Omit<RefreshRow, 'family_revoked'>>('SELECT id, user_id, family_id, expires_at, used_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE', [tokenHash])
+    await q.query<Omit<RefreshRow, 'family_revoked'>>('SELECT id, user_id, family_id, expires_at, used_at, grace_used_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE', [tokenHash])
   ).rows[0];
   if (!row) return undefined;
   const revoked = await q.query('SELECT 1 FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NOT NULL LIMIT 1', [row.family_id]);
   return { ...row, family_revoked: revoked.rowCount > 0 };
+};
+
+/** The one extra use a refresh token is allowed (two requests racing). */
+export const markRefreshGraceUsed = async (q: Queryable, id: string, now: Date): Promise<void> => {
+  await q.query('UPDATE refresh_tokens SET grace_used_at = $2 WHERE id = $1', [id, now]);
 };
 
 export const markRefreshUsed = async (q: Queryable, id: string, now: Date): Promise<void> => {

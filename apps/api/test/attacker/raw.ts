@@ -25,7 +25,7 @@ export const connect = (baseUrl: string, token: string | undefined, opts: { orig
 export const call = <T = unknown>(socket: Socket, event: string, payload: unknown, timeoutMs = 8000): Promise<T> =>
   socket.timeout(timeoutMs).emitWithAck(event, payload) as Promise<T>;
 
-type Ack = { status: 'acked' | 'rejected' | 'retry'; seq?: number; duplicate?: boolean; code?: string };
+type Ack = { status: 'acked' | 'rejected' | 'retry'; seq?: number; duplicate?: boolean; code?: string; retryAfterMs?: number };
 
 export type OpenDoc = {
   readonly socket: Socket;
@@ -38,6 +38,8 @@ export type OpenDoc = {
   readonly edit: (fn: () => void) => Promise<{ ack: Ack & { clientUpdateId: string }; update: Uint8Array; clientUpdateId: string }>;
   /** Sends an already-built update as-is (a hand-made attack). */
   readonly sendRaw: (update: Uint8Array, clientUpdateId?: string) => Promise<Ack & { clientUpdateId: string }>;
+  /** Like a real client: "retry" (the owner is changing, a dependency is in flight) means send the same update again. */
+  readonly editUntilAnswered: (fn: () => void) => Promise<Ack & { clientUpdateId: string }>;
   readonly close: () => void;
 };
 
@@ -67,6 +69,17 @@ export const openDoc = async (baseUrl: string, token: string, docId: string, opt
       if (!update) throw new Error('the edit changed nothing');
       const clientUpdateId = randomUUID();
       return { ack: await sendRaw(update, clientUpdateId), update, clientUpdateId };
+    },
+    editUntilAnswered: async (fn) => {
+      const update = captureUpdate(doc, fn, 'local');
+      if (!update) throw new Error('the edit changed nothing');
+      const clientUpdateId = randomUUID();
+      let ack = await sendRaw(update, clientUpdateId);
+      for (let i = 0; ack.status === 'retry' && i < 50; i++) {
+        await new Promise((r) => setTimeout(r, Math.min(ack.retryAfterMs ?? 100, 500)));
+        ack = await sendRaw(update, clientUpdateId);
+      }
+      return ack;
     },
     close: () => socket.close(),
   };

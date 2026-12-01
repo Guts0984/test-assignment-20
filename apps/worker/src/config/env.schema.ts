@@ -33,6 +33,8 @@ export const workerEnvSchema = z.object({
   CLOCK_MODE: z.enum(['system', 'controlled']).default('system'),
   VERSION_ACTIVE_MS: posInt.default(600_000),
   VERSION_IDLE_MS: posInt.default(300_000),
+  /** Also caps digests per person per hour, over all pages. */
+  LIMIT_MAILS_PER_RECIPIENT_PER_HOUR: posInt.default(10),
   DIGEST_WINDOW_MS: posInt.default(600_000),
   TRASH_RETENTION_DAYS: posInt.default(30),
   TRASH_PURGE_EVERY_MS: posInt.default(3_600_000),

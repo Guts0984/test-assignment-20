@@ -109,7 +109,7 @@ describe('suggestions', () => {
     // bob edits the text inside the suggestion (allowed even under the ban: it belongs to the suggestion)
     const bobDoc = await openDoc(b.baseUrl, bob.token, w.pageId);
     await waitFor(() => (JSON.stringify(bobDoc.doc.getXmlFragment('default').toJSON()).includes('maybe') ? true : undefined), { what: 'bob seeing the suggestion' });
-    expect((await bobDoc.edit(() => requireText(bobDoc.doc, 'b1').insert(13, 'ZZ', { [MARK_INSERT]: { sid, author: ed.id } }))).ack.status).toBe('acked');
+    expect((await bobDoc.editUntilAnswered(() => requireText(bobDoc.doc, 'b1').insert(13, 'ZZ', { [MARK_INSERT]: { sid, author: ed.id } }))).status).toBe('acked');
 
     const list = await w.owner.client.get<{ id: string; state: string; authorName: string }[]>(`/api/pages/${w.pageId}/suggestions?state=open`);
     expect(list.body).toMatchObject([{ id: sid, state: 'open', authorName: 'Suggester' }]);

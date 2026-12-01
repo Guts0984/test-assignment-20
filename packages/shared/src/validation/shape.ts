@@ -35,7 +35,7 @@ const markOk = (name: string, value: Json): boolean => {
   }
   if (name === MARK_INSERT || name === MARK_DELETE) {
     const v = value as { sid?: unknown; author?: unknown };
-    return typeof value === 'object' && value !== null && typeof v.sid === 'string' && v.sid.length > 0 && v.sid.length <= 64 && typeof v.author === 'string' && v.author.length > 0 && v.author.length <= 64;
+    return typeof value === 'object' && value !== null && typeof v.sid === 'string' && UUID.test(v.sid) && typeof v.author === 'string' && v.author.length > 0 && v.author.length <= 64;
   }
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 };

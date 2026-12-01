@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
 import { ApiBearerAuth, ApiBody, ApiNoContentResponse, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { idSchema, paginationSchema } from '@docs/shared/schemas/common';
 import { adminListQuery, moveDocSchema } from '@docs/shared/schemas/delivery';
@@ -9,6 +10,9 @@ import { TOKENS } from '../../common/tokens';
 import { zod } from '../../common/zod.pipe';
 import { FailedJobDto, InstanceRowDto, LeaseEventDto, LeaseRowDto, MoveDocDto, RejectedRowDto } from '../files/dto/delivery.dto';
 import type { AdminService } from './domain/admin-service';
+
+/** Outbox ids are int4: anything else is a validation error, not a database error. */
+const jobIdSchema = z.coerce.number().int().min(1).max(2_147_483_647);
 
 type Paging = { limit: number; offset: number };
 type Filtered = Paging & { docId?: string | undefined };
@@ -68,7 +72,7 @@ export class AdminController {
   @HttpCode(204)
   @ApiNoContentResponse()
   @ApiErrors(401, 403, 404)
-  async retry(@Param('id', ParseIntPipe) id: number): Promise<void> {
+  async retry(@Param('id', zod(jobIdSchema)) id: number): Promise<void> {
     unwrap(await this.admin.retryJob(id));
   }
 

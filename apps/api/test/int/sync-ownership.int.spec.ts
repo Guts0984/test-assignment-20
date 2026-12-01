@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { appendBlock, block, requireText } from '@docs/shared/doc/build';
+import { appendBlock, block, requireBlock, requireText } from '@docs/shared/doc/build';
 import { MARK_INSERT } from '@docs/shared/doc/schema';
 import { createWorkerContext, type WorkerContext } from '@docs/testkit/worker-context';
 import { deletePrefix } from '@docs/testkit/redis-namespace';
@@ -131,16 +131,22 @@ describe('rules from the page settings', () => {
     d.close();
   });
 
-  it('a rejected update is recorded for the admin, once, with its reason', async () => {
+  it('a rejected update is recorded for the admin, once, with its reason; one from somebody who may not edit at all is not', async () => {
     const w = await makeWorld(a.baseUrl);
-    const c = await mate(w, 'commenter');
+    const viewer = await openDoc(a.baseUrl, (await mate(w, 'commenter')).token, w.pageId);
+    const c = await mate(w, 'editor');
     const owner = await openDoc(a.baseUrl, w.owner.token, w.pageId);
     await owner.edit(() => appendBlock(owner.doc, block('b1', 'x')));
     const d = await openDoc(a.baseUrl, c.token, w.pageId);
+    await w.owner.client.post(`/api/pages/${w.pageId}/protections`, { blockIds: ['b1'], allowedUserIds: [] });
+    await waitFor(() => requireBlock(d.doc, 'b1').getAttribute('sid') !== undefined || undefined, { what: 'the protection' });
+    await waitFor(() => requireBlock(viewer.doc, 'b1').getAttribute('sid') !== undefined || undefined, { what: 'the protection' });
+    expect((await viewer.edit(() => requireText(viewer.doc, 'b1').insert(0, 'v'))).ack.code).toBe('ROLE_FORBIDDEN');
     const r = await d.edit(() => requireText(d.doc, 'b1').insert(0, 'y'));
     await d.sendRaw(r.update, r.clientUpdateId); // the same attempt again
     const log = await a.core.pool.query<{ code: string; author_id: string }>('SELECT code, author_id FROM rejected_updates WHERE doc_id = $1', [w.pageId]);
-    expect(log.rows).toEqual([{ code: 'ROLE_FORBIDDEN', author_id: c.id }]);
+    expect(log.rows).toEqual([{ code: 'SECTION_PROTECTED', author_id: c.id }]);
+    viewer.close();
     owner.close();
     d.close();
   });

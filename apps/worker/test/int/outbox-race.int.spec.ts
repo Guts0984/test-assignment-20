@@ -33,7 +33,7 @@ describe('a change that arrives while its job is already running', () => {
     await runJobs(d);
     const body = (await db.q.query<{ body_text: string }>('SELECT body_text FROM search_docs WHERE doc_id = $1', [w.pageId])).rows[0]?.body_text;
     expect(body).toContain('second');
-    expect(runs).toBe(1);
+    expect(runs).toBe(2); // it ran again at once: the request did not wait behind the running job
     expect((await db.q.query("SELECT 1 FROM outbox WHERE kind = 'search-index' AND state = 'pending'")).rowCount).toBe(0);
   });
 

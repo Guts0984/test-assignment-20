@@ -77,9 +77,10 @@ export const createTeamsService = (d: TeamsDeps) => {
     if (!gate.allowed || !ipGate.allowed) return fail('RATE_LIMITED', 'Too many invitations. Try again later.', { retryAfterMs: Math.max(gate.retryAfterMs, ipGate.retryAfterMs) });
     const already = await q.query('SELECT 1 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND u.email = $2', [teamId, email]);
     if (already.rowCount > 0) return fail('CONFLICT', 'This person is already in the team');
-    // Whoever invites: one address gets a bounded number of invitation mails a day.
-    const inbox = await d.limiter.consume(`invite:to:${sha256Hex(email)}`, perWindow(d.invitesPerRecipientPerDay, DAY_MS / 1000));
-    if (!inbox.allowed) return fail('RATE_LIMITED', 'This address has been invited too many times today. Try again later.', { retryAfterMs: inbox.retryAfterMs });
+    // One team sends one address a bounded number of invitations a day. Counted per team, so nobody can use up the
+    // invitations other teams send to that person.
+    const inbox = await d.limiter.consume(`invite:to:${sha256Hex(email)}:${teamId}`, perWindow(d.invitesPerRecipientPerDay, DAY_MS / 1000));
+    if (!inbox.allowed) return fail('RATE_LIMITED', 'This address has been invited to this team too many times today. Try again later.', { retryAfterMs: inbox.retryAfterMs });
     const now = d.clock.now();
     const token = newOpaqueToken();
     const expiresAt = new Date(now.getTime() + d.invitationTtlDays * DAY_MS);

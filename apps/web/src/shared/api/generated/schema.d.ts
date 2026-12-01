@@ -915,6 +915,7 @@ export interface components {
         };
         VerifyEmailDto: {
             token: string;
+            password: string;
         };
         SessionDto: {
             accessToken: string;

@@ -253,25 +253,25 @@ describe('validateUpdate: direct-edit ban and suggestions', () => {
   });
 
   it('accepts a suggested insertion under the ban and reports the new suggestion', () => {
-    const u = edit(ED, (d) => requireText(d, 'b1').insert(5, ' brave', suggestInsert(ED, 's1')));
+    const u = edit(ED, (d) => requireText(d, 'b1').insert(5, ' brave', suggestInsert(ED, '00000000-0000-4000-8000-000000000001')));
     const r = run(sender(ED, 'editor'), u, ban);
-    expect(r.ok && r.value.newSuggestions).toEqual([{ sid: 's1', authorId: ED }]);
+    expect(r.ok && r.value.newSuggestions).toEqual([{ sid: '00000000-0000-4000-8000-000000000001', authorId: ED }]);
   });
 
   it('accepts a suggested deletion (mark only) under the ban', () => {
-    const u = edit(ED, (d) => requireText(d, 'b1').format(0, 5, suggestDelete(ED, 's2')));
+    const u = edit(ED, (d) => requireText(d, 'b1').format(0, 5, suggestDelete(ED, '00000000-0000-4000-8000-000000000002')));
     expect(codeOf(run(sender(ED, 'editor'), u, ban))).toBe('OK');
   });
 
   it('rejects a suggestion that claims another author', () => {
-    const u = edit(ED, (d) => requireText(d, 'b1').insert(5, ' x', suggestInsert(OWNER, 's3')));
+    const u = edit(ED, (d) => requireText(d, 'b1').insert(5, ' x', suggestInsert(OWNER, '00000000-0000-4000-8000-000000000003')));
     expect(codeOf(run(sender(ED, 'editor'), u, ban))).toBe('SUGGESTION_AUTHOR_FORGED');
     expect(codeOf(run(sender(ED, 'editor'), u))).toBe('SUGGESTION_AUTHOR_FORGED'); // also without the ban
   });
 
   it('a mixed update (suggestion plus a direct edit) is rejected whole under the ban', () => {
     const u = edit(ED, (d) => {
-      requireText(d, 'b1').insert(5, ' ok', suggestInsert(ED, 's4'));
+      requireText(d, 'b1').insert(5, ' ok', suggestInsert(ED, '00000000-0000-4000-8000-000000000004'));
       requireText(d, 'b4').insert(0, 'direct ');
     });
     expect(codeOf(run(sender(ED, 'editor'), u, ban))).toBe('DIRECT_EDIT_BANNED');
@@ -286,13 +286,13 @@ describe('validateUpdate: direct-edit ban and suggestions', () => {
     beforeEach(() => {
       const t = requireText(base, 'b1');
       captureUpdate(base, () => {
-        t.insert(5, ' NEW', suggestInsert(OWNER, 'old'));
-        t.format(0, 2, suggestDelete(OWNER, 'del'));
+        t.insert(5, ' NEW', suggestInsert(OWNER, '00000000-0000-4000-8000-0000000000a1'));
+        t.format(0, 2, suggestDelete(OWNER, '00000000-0000-4000-8000-0000000000a2'));
       });
     });
 
     it('lets another person edit the text of the suggestion even under the ban', () => {
-      const u = edit(ED, (d) => requireText(d, 'b1').insert(7, 'X', suggestInsert(OWNER, 'old')));
+      const u = edit(ED, (d) => requireText(d, 'b1').insert(7, 'X', suggestInsert(OWNER, '00000000-0000-4000-8000-0000000000a1')));
       expect(codeOf(run(sender(ED, 'editor'), u, ban))).toBe('OK');
     });
 

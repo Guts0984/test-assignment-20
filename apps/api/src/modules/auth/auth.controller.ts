@@ -53,8 +53,8 @@ export class AuthController {
   @ApiBody({ type: VerifyEmailDto })
   @ApiOkResponse({ type: SessionDto })
   @ApiErrors(401)
-  async verifyEmail(@Body(zod(verifyEmailSchema)) body: { token: string }, @Res({ passthrough: true }) res: Response) {
-    return this.start(res, unwrap(await this.auth.verifyEmail(body.token)));
+  async verifyEmail(@Body(zod(verifyEmailSchema)) body: { token: string; password: string }, @Res({ passthrough: true }) res: Response) {
+    return this.start(res, unwrap(await this.auth.verifyEmail(body.token, body.password)));
   }
 
   @Public()

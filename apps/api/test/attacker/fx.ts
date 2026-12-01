@@ -29,7 +29,7 @@ export const registerUser = async (baseUrl: string, opts: { name?: string; ip?: 
   const email = opts.email ?? `u-${suffix()}@example.test`;
   const asked = await anon.post('/api/auth/register', { email, password: PASSWORD, name });
   if (asked.status !== 202) throw new Error(`register failed: ${asked.status} ${JSON.stringify(asked.body)}`);
-  const res = await anon.post<Session>('/api/auth/verify-email', { token: await verificationToken(baseUrl, email) });
+  const res = await anon.post<Session>('/api/auth/verify-email', { token: await verificationToken(baseUrl, email), password: PASSWORD });
   if (res.status !== 200) throw new Error(`verify failed: ${res.status} ${JSON.stringify(res.body)}`);
   return { id: res.body.user.id, email, name, token: res.body.accessToken, client: anon.as(res.body.accessToken) };
 };
