@@ -18,7 +18,7 @@
     "check:leftovers": "tsx scripts/check-leftovers.ts",
     "client:gen": "pnpm --filter @docs/web client:gen",
     "client:check": "bash scripts/client-check.sh",
-    "chaos": "tsx scripts/chaos/main.ts",
+    "chaos": "scripts/chaos.sh",
     "test:e2e": "scripts/e2e.sh",
     "perf": "tsx scripts/perf/main.ts"
   },

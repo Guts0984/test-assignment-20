@@ -2,7 +2,7 @@ import type pg from 'pg';
 import * as Y from 'yjs';
 import { FRAGMENT } from '@docs/shared/doc/schema';
 import { plainText, readBlocks } from '@docs/shared/doc/model';
-import { fragmentOf } from '@docs/shared/doc/build';
+import { fragmentOf, newDoc } from '@docs/shared/doc/build';
 import type { Attack } from './attacks';
 import type { Scene } from './scenario';
 import { ATTACK_KINDS } from './schedule';
@@ -41,10 +41,17 @@ export const verify = async (scene: Scene, pool: pg.Pool, attacks: readonly Atta
   const log = await logOf(docId);
   check('history has no gaps in its sequence numbers', log.every((r, i) => r.seq === i + 1));
 
-  const replay = new Y.Doc({ gc: false });
+  const replay = newDoc();
   for (const r of log) Y.applyUpdate(replay, new Uint8Array(r.payload));
   const replayJson = JSON.stringify(replay.getXmlFragment(FRAGMENT).toJSON());
-  check('every client equals the document rebuilt from the whole history', scene.peers.every((p) => JSON.stringify(p.json()) === replayJson), `replay=${replayJson.slice(0, 120)}`);
+  const firstDiff = (a: string, b: string): number => [...a].findIndex((ch, i) => ch !== b[i]);
+  const differing = scene.peers.map((p, i) => ({ i, json: JSON.stringify(p.json()), sv: Y.encodeStateVector(p.engine.getDoc()) })).filter((p) => p.json !== replayJson);
+  const describe = differing.map((p) => {
+    const at = Math.max(0, firstDiff(p.json, replayJson) - 60);
+    const missing = Y.diffUpdate(Y.encodeStateAsUpdate(replay), p.sv).length;
+    return `peer ${p.i}: replay-has-extra=${missing}B client="${p.json.slice(at, at + 200)}" replay="${replayJson.slice(at, at + 200)}"`;
+  });
+  check('every client equals the document rebuilt from the whole history', differing.length === 0, describe.join(' || '));
 
   const served = await scene.world.owner.client.get<{ content: Parameters<typeof plainText>[0][] }>(`/api/pages/${docId}/content`);
   const serverText = served.body.content.map(plainText).join('|');

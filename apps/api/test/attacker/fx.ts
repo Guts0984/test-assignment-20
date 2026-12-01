@@ -15,11 +15,29 @@ export type TestUser = {
 
 const suffix = (): string => randomUUID().slice(0, 8);
 
-/** The token from the newest confirmation mail queued for an address (a test-only route: TEST_HOOKS=1). */
+/** The confirmation link's token as the person would get it: from the mailbox (Mailpit's API). */
+const tokenFromMailbox = async (email: string): Promise<string | undefined> => {
+  const mailpit = process.env.MAILPIT_API_URL ?? 'http://localhost:8025';
+  for (let i = 0; i < 40; i++) {
+    const found = (await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json()) as { messages?: { ID: string }[] };
+    const id = found.messages?.[0]?.ID;
+    if (id) {
+      const msg = (await (await fetch(`${mailpit}/api/v1/message/${id}`)).json()) as { Text?: string };
+      const m = /verify-email\?token=([A-Za-z0-9_-]+)/.exec(msg.Text ?? '');
+      if (m?.[1]) return m[1];
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return undefined;
+};
+
+/** The token of the newest confirmation mail for an address: the test-only route when it exists (TEST_HOOKS=1), else the mailbox. */
 export const verificationToken = async (baseUrl: string, email: string): Promise<string> => {
   const res = await createClient(baseUrl).get<{ token: string }>(`/api/test/verification-token?email=${encodeURIComponent(email)}`);
-  if (res.status !== 200) throw new Error(`no verification token for ${email}: ${res.status} ${JSON.stringify(res.body)}`);
-  return res.body.token;
+  if (res.status === 200) return res.body.token;
+  const mailed = await tokenFromMailbox(email);
+  if (!mailed) throw new Error(`no verification token for ${email}: the test route answered ${res.status} and no mail arrived`);
+  return mailed;
 };
 
 /** Registers a fresh user through the real API: ask, read the mailed token, verify. Each test creates only the users it needs. */

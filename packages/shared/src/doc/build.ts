@@ -4,9 +4,24 @@ import { BLOCK_ID_ATTR, FRAGMENT } from './schema';
 export type AttrValue = string | number | boolean;
 export type Attrs = Readonly<Record<string, AttrValue>>;
 
-/** A document that keeps deleted items (needed for authorship, anchors and versions). */
+type CleanupFlag = { _needFormattingCleanup: boolean };
+
+/**
+ * After a remote change to formatted text, Yjs deletes formatting it finds redundant, in a new local transaction of its
+ * own. Every copy (server, client, confirmed-state mirror, replay) would do that by itself, outside the update log, so two
+ * copies holding the same updates could disagree on where a mark ends. The flag is cleared on `afterTransaction`, which
+ * Yjs emits just before that clean-up step: a document is then exactly the sum of its updates.
+ */
+const keepFormattingAsWritten = (doc: Y.Doc): void => {
+  doc.on('afterTransaction', (t: Y.Transaction) => {
+    (t as unknown as CleanupFlag)._needFormattingCleanup = false;
+  });
+};
+
+/** A document that keeps deleted items (needed for authorship, anchors and versions) and changes only by its updates. */
 export const newDoc = (clientID?: number): Y.Doc => {
   const doc = new Y.Doc({ gc: false });
+  keepFormattingAsWritten(doc);
   if (clientID !== undefined) doc.clientID = clientID;
   return doc;
 };

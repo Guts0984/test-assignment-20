@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { newDoc } from '../doc/build';
 import { FRAGMENT } from '../doc/schema';
 import { textsOf, walkText } from '../doc/walk';
 
@@ -33,7 +34,7 @@ const deletedText = (doc: Y.Doc, ds: ReturnType<typeof Y.decodeUpdate>['ds']): s
  * just before, because the CRDT keeps deleted text.
  */
 export const summarizeChanges = (base: Y.Doc, log: readonly LoggedChange[]): readonly Change[] => {
-  const doc = new Y.Doc({ gc: false });
+  const doc = newDoc();
   Y.applyUpdate(doc, Y.encodeStateAsUpdate(base));
   const out: Change[] = [];
   for (const entry of log) {

@@ -36,7 +36,7 @@ and `pnpm --filter @docs/worker exec playwright-core install chromium` (PDF expo
 | `pnpm test:adv` | three real `api` processes and real workers, attacked and frozen (`SIGSTOP`) and killed; invariants 1–12 |
 | `pnpm test:e2e` | the whole compose stack on its own ports (`-p docs-e2e`), Playwright, torn down afterwards |
 | `pnpm test:stress` | `test:adv` with `STRESS_ITERATIONS=20` |
-| `pnpm chaos --seed 1 --duration 600` | random clients and faults against a running stack, see below |
+| `pnpm chaos --seed 1 --duration 600` | random clients and faults; brings up its own isolated stack and removes it (`--base URL --project NAME` targets a running one) |
 | `pnpm perf` | latency budgets with 20 editors against a running stack |
 
 `scripts/e2e.sh <command>` brings up the isolated test-profile stack, runs any command against it (for example `pnpm perf`
@@ -56,7 +56,7 @@ The scope cuts were requested by the owner of the task to finish sooner; MinIO w
 | Demo data: 5 teams, 50 users, 300 pages | 3 teams, 12 users, 42 pages from the same deterministic generator, with the same kinds of content (history, snapshots, versions, comments, suggestions in every state, protected sections, one service admin). | Reduced at the owner's request (`infra/db/src/seed/types.ts`). |
 | Acceptance runs: stress loops, performance with 20 editors | **Not run.** `pnpm test:stress` and `pnpm perf` exist. The budgets (100 ms, 150 ms, 5 s) are not measured on the finished system; only takeover under 5 s is asserted by tests. | Cut at the owner's request. |
 | `pnpm chaos` with 3 seeds, 10 minutes each | One run on the final version: seed 1, 60 s, 8 clients, 8 faults (each kill -9, pause, worker restart and FLUSHALL twice, all verified) and 26 forbidden edits of 7 kinds: everything passed. `pnpm chaos --seed N --duration 600` runs the full version. | Cut at the owner's request. |
-| e2e | The six scenarios of the assignment plus offline, closed and duplicated tabs (11 tests); they run in the CI compose job. No e2e for the 375 px width, forms, mentions or public pages. | Cut at the owner's request. |
+| e2e | The six scenarios of the assignment plus offline, closed and duplicated tabs (11 tests); they run in the CI compose job, one at a time (workers 1: some tests stop nginx or pause an api copy, which the other tests would feel). Flake gate before the last commit: every test 10 of 10 (`--repeat-each=5` twice; the one failure of the first pass was a missing sync point, fixed and repeated 10 of 10). No e2e for the 375 px width, forms, mentions or public pages. | Cut at the owner's request. |
 | MinIO for images and exports | MinIO, **built from its source** at a pinned release (`infra/docker/minio.Dockerfile`). | The official images can no longer be pulled. All storage code speaks plain S3. |
 
 All other decisions are at the end of this file; `plan.md` has the reasons.

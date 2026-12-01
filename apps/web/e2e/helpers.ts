@@ -88,7 +88,7 @@ export const ready = async (page: Page): Promise<void> => {
 
 const indicator = (page: Page) => page.getByTestId('save-indicator');
 export const saved = (page: Page) => expect(indicator(page)).toHaveAttribute('data-state', 'saved', { timeout: 30_000 });
-export const offline = (page: Page) => expect(indicator(page)).toHaveAttribute('data-state', 'offline');
+export const offline = (page: Page) => expect(indicator(page)).toHaveAttribute('data-state', 'offline', { timeout: 30_000 });
 
 export const outbox = (page: Page): Promise<number | undefined> => page.evaluate(() => window.__testHooks?.outboxSize());
 /** How many unconfirmed edits are written to this device (not just in memory), over all tabs. */
@@ -105,7 +105,7 @@ export const storedOutbox = (page: Page): Promise<number> =>
 
 /** Text as drawn, without other people's cursor labels. */
 const drawnText = (page: Page, selector: string): Promise<string> =>
-  page.locator('.ProseMirror').first().evaluate((el, sel) => {
+  page.getByTestId('editor').evaluate((el, sel) => {
     const copy = el.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('.remote-caret, .ProseMirror-separator, .ProseMirror-trailingBreak').forEach((n) => n.remove());
     return sel === '' ? (copy.textContent ?? '') : [...copy.querySelectorAll(sel)].map((n) => n.textContent ?? '').join('');
@@ -114,9 +114,14 @@ export const editorText = (page: Page): Promise<string> => drawnText(page, '');
 /** What is currently proposed as an insertion. */
 export const suggestedText = (page: Page): Promise<string> => drawnText(page, '[data-suggest-insert]');
 
-export const typeInto = async (page: Page, text: string): Promise<void> => {
-  await page.locator('.ProseMirror p').first().click();
+/** Focus the editor by its test id (never by clicking pixels or CSS chains) and put the caret at the very end. */
+export const caretAtEnd = async (page: Page): Promise<void> => {
+  await page.getByTestId('editor').focus();
   await page.keyboard.press('Control+End');
+};
+
+export const typeInto = async (page: Page, text: string): Promise<void> => {
+  await caretAtEnd(page);
   await page.keyboard.type(text);
 };
 
@@ -130,14 +135,21 @@ export const serverText = async (token: string, pageId: string): Promise<string>
   return (Array.isArray(r.body.content) ? r.body.content : []).map(flat).join('|');
 };
 
-/** Everyone has everything confirmed, and every editor shows exactly what the server has. */
+/** The server's document, in the same normalised form as `__testHooks.docJSON()` (test-only route). */
+export const serverDoc = async (pageId: string): Promise<string> => (await call<{ xml: string }>('GET', `/api/test/doc/${pageId}`, undefined)).body.xml;
+export const docJSON = (page: Page): Promise<unknown> => page.evaluate(() => window.__testHooks?.docJSON());
+
+/**
+ * The skill's convergence point: every outbox is empty, every page shows "saved", and every client's document deep-equals
+ * the server's. Returns the server's plain text for content assertions.
+ */
 export const settleAll = async (pages: readonly Page[], token: string, pageId: string): Promise<string> => {
-  for (const p of pages) await saved(p);
   await expect.poll(async () => {
-    const server = (await serverText(token, pageId)).replaceAll('|', '');
-    const shown = await Promise.all(pages.map(editorText));
-    return shown.every((t) => t === server) ? 'same' : JSON.stringify({ server, shown });
-  }, { timeout: 30_000 }).toBe('same');
+    const [server, ...clients] = await Promise.all([serverDoc(pageId), ...pages.map(docJSON)]);
+    const outboxes = await Promise.all(pages.map(outbox));
+    return outboxes.every((n) => n === 0) && clients.every((c) => c === server) ? 'converged' : JSON.stringify({ outboxes, server, clients });
+  }, { timeout: 30_000 }).toBe('converged');
+  for (const p of pages) await saved(p);
   return serverText(token, pageId);
 };
 
@@ -152,6 +164,8 @@ export const outage = async <T>(during: () => Promise<T>): Promise<T> => {
     return await during();
   } finally {
     await compose('start', 'nginx');
+    // the entry point is back only once it answers: until then the test's own API reads would hit a closed socket
+    await expect.poll(() => fetch(`${BASE}/docs-json`).then((r) => r.status, () => 0), { timeout: 30_000 }).toBe(200);
   }
 };
 

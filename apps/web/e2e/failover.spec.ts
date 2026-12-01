@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { compose, editorText, makePage, makeTeam, newUser, openAs, ownerCopy, saved, serverText, typeInto } from './helpers';
+import { compose, makePage, makeTeam, newUser, openAs, ownerCopy, saved, settleAll, typeInto } from './helpers';
 
 test('the api copy holding the document is paused while typing: not saved, another copy takes over, everything is saved', async ({ browser }) => {
   const ann = await newUser('Ann');
@@ -29,12 +29,9 @@ test('the api copy holding the document is paused while typing: not saved, anoth
   }
   const seen = await s.page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
   expect(seen.some((x) => x === 'unsaved' || x === 'offline')).toBe(true);
-  expect(await ownerCopy(pageId)).not.toBe(copy);
-
-  const text = await editorText(s.page);
+  await expect.poll(() => ownerCopy(pageId)).not.toBe(copy);
+  const text = await settleAll([s.page], ann.token, pageId);
   expect(text).toContain('before');
   expect(text).toContain('during-the-freeze');
-  await expect.poll(() => serverText(ann.token, pageId)).toBe(text);
-  expect(await s.page.evaluate(() => window.__testHooks?.outboxSize())).toBe(0);
   await s.ctx.close();
 });

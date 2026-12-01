@@ -12,9 +12,10 @@ import { fail, type Outcome } from '../../../common/errors';
 export const createTestHooks = (d: { pool: Pool }) => {
   const q = fromPg(d.pool);
   return {
-    doc: async (docId: string): Promise<{ headSeq: number; blocks: readonly NodeModel[] }> => {
+    /** `xml` is exactly what a client's `__testHooks.docJSON()` returns, so tests compare the same normalised form. */
+    doc: async (docId: string): Promise<{ headSeq: number; blocks: readonly NodeModel[]; xml: string }> => {
       const { doc, headSeq } = await loadDocState(q, docId);
-      return { headSeq, blocks: readBlocks(fragmentOf(doc)) };
+      return { headSeq, blocks: readBlocks(fragmentOf(doc)), xml: fragmentOf(doc).toJSON() };
     },
     /** What the newest confirmation mail to this address carries: tests prove an address without a mailbox. */
     verificationToken: async (email: string): Promise<Outcome<{ token: string }>> => {

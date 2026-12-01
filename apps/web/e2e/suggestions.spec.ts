@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { api, editorText, makePage, makeTeam, newUser, openAs, saved, share, suggestedText, typeInto } from './helpers';
+import { api, caretAtEnd, editorText, makePage, makeTeam, newUser, openAs, saved, settleAll, share, suggestedText, typeInto } from './helpers';
 
 test('a suggestion edited by a third person and accepted by the owner becomes plain text, authored by the suggester', async ({ browser }) => {
   const ann = await newUser('Ann');
@@ -24,13 +24,13 @@ test('a suggestion edited by a third person and accepted by the owner becomes pl
 
   // Cy edits inside the suggested text: between "Bobs " and "idea"
   await expect.poll(() => editorText(c.page)).toContain('Bobs idea');
-  await c.page.locator('.ProseMirror p').first().click();
-  await c.page.keyboard.press('Control+End'); // the suggestion ends the paragraph
+  await caretAtEnd(c.page); // the suggestion ends the paragraph
   for (let i = 0; i < 'idea'.length; i++) await c.page.keyboard.press('ArrowLeft');
   await c.page.keyboard.type('big ');
   await saved(c.page);
   await expect.poll(() => suggestedText(c.page)).toBe(' Bobs big idea'); // it became part of the suggestion
 
+  await settleAll([a.page, b.page, c.page], ann.token, pageId); // the owner's page has everything before the panel is read
   await a.page.getByRole('button', { name: /^Suggestions/ }).click();
   await expect(a.page.getByTestId('suggestion')).toHaveCount(1);
   await a.page.getByRole('button', { name: 'Accept' }).click();

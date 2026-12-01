@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { newDoc } from '../doc/build';
 import { FRAGMENT } from '../doc/schema';
 import { readNode, baseView, readBlocks } from '../doc/model';
 import { atLeast } from '../access/roles';
@@ -13,7 +14,7 @@ import { reject, type Accepted, type Rejection, type ValidationInput } from './t
 type StoreInternals = { store: { pendingStructs: unknown; pendingDs: unknown } };
 
 const cloneForScratch = (base: Y.Doc): Y.Doc => {
-  const scratch = new Y.Doc({ gc: false });
+  const scratch = newDoc();
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(base));
   return scratch;
 };

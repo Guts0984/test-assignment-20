@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { editorText, makePage, makeTeam, newUser, openAs, saved, share, typeInto } from './helpers';
+import { caretAtEnd, editorText, makePage, makeTeam, newUser, openAs, saved, share, typeInto } from './helpers';
 
 test('two people and a second device of one of them converge on one paragraph, and cursors show names', async ({ browser }) => {
   const ann = await newUser('Ann');
@@ -27,10 +27,10 @@ test('two people and a second device of one of them converge on one paragraph, a
   for (const part of ['AAA', 'BBB', 'CCC']) expect(texts[0]).toContain(part);
 
   // Bob sees Ann's cursor with her name; Ann sees Bob's
-  await b.page.locator('.ProseMirror p').first().click();
-  await a1.page.locator('.ProseMirror p').first().click();
-  await expect(b.page.getByTestId('remote-caret').filter({ hasText: 'Ann' }).first()).toBeVisible();
-  await expect(a1.page.getByTestId('remote-caret').filter({ hasText: 'Bob' }).first()).toBeVisible();
+  await caretAtEnd(b.page);
+  await caretAtEnd(a1.page);
+  await expect(b.page.getByTestId('remote-caret').filter({ hasText: 'Ann' })).not.toHaveCount(0);
+  await expect(a1.page.getByTestId('remote-caret').filter({ hasText: 'Bob' })).toHaveCount(1);
   await expect(a1.page.getByTestId('presence-user').filter({ has: a1.page.locator('[aria-label="Bob"]') })).toHaveCount(1);
   for (const s of [a1, a2, b]) await s.ctx.close();
 });

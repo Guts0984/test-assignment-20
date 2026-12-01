@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { editorText, makePage, makeTeam, newUser, openAs, saved, settleAll, share, typeInto } from './helpers';
+import { caretAtEnd, editorText, makePage, makeTeam, newUser, openAs, saved, settleAll, share, typeInto } from './helpers';
 
 test('the owner protects a section while another person types in it: their edits are rejected and the section becomes read-only', async ({ browser }) => {
   const ann = await newUser('Ann');
@@ -22,7 +22,7 @@ test('the owner protects a section while another person types in it: their edits
       locked = (await b.page.locator('[data-readonly="true"]').count()) > 0;
     }
   })();
-  await a.page.locator('.ProseMirror p').first().click();
+  await caretAtEnd(a.page);
   await a.page.getByRole('button', { name: /Protect/ }).click();
   await a.page.getByRole('button', { name: 'Protect selected blocks' }).click();
   await typing;
@@ -31,7 +31,7 @@ test('the owner protects a section while another person types in it: their edits
   await expect(b.page.locator('[data-readonly="true"]')).toHaveCount(1); // read-only for Bob
   const before = await editorText(b.page);
   await typeInto(b.page, 'nope');
-  expect(await editorText(b.page)).toBe(before); // typing in the section does nothing
+  await expect.poll(() => editorText(b.page)).toBe(before); // typing in the section does nothing
   await saved(b.page);
   expect(await settleAll([a.page, b.page], ann.token, pageId)).not.toContain('nope');
   for (const s of [a, b]) await s.ctx.close();

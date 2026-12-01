@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { newDoc } from '@docs/shared/doc/build';
 import { FRAGMENT } from '@docs/shared/doc/schema';
 
 const MIRROR = 'mirror';
@@ -9,7 +10,7 @@ const MIRROR = 'mirror';
  * refused for a viewer. Updates flow one way: live -> copy.
  */
 export const mirrorDoc = (live: Y.Doc): { doc: Y.Doc; stop: () => void } => {
-  const copy = new Y.Doc({ gc: false });
+  const copy = newDoc();
   Y.applyUpdate(copy, Y.encodeStateAsUpdate(live), MIRROR);
   copy.getXmlFragment(FRAGMENT);
   const onUpdate = (update: Uint8Array): void => Y.applyUpdate(copy, update, MIRROR);

@@ -19,7 +19,7 @@ test('an edit made without the network survives a reload and reaches the server 
     await s.page.reload(); // still no network
     await expect(s.page.getByTestId('editor')).toBeVisible();
     await expect.poll(() => editorText(s.page)).toContain('offline-edit');
-    expect(await outbox(s.page)).toBeGreaterThan(0);
+    await expect.poll(() => outbox(s.page)).toBeGreaterThan(0);
     await offline(s.page);
 
     await typeInto(s.page, 'after-reload '); // and it can still be edited
@@ -28,7 +28,6 @@ test('an edit made without the network survives a reload and reaches the server 
   });
 
   const text = await settleAll([s.page], ann.token, pageId);
-  expect(await outbox(s.page)).toBe(0);
   await expect(s.page.getByTestId('rejected-notice')).toHaveCount(0);
   for (const part of ['online', 'offline-edit', 'after-reload']) expect(once(text, part), `${part} in "${text}"`).toBe(1);
   await s.ctx.close();
